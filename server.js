@@ -127,15 +127,7 @@ async function resposta(it) {
     if (sessao.recentes.length) pedido += `\nNão repita estas respostas recentes nem o começo delas: ${sessao.recentes.join(' | ')}`;
     return (await chamaIA(pedido)) || frasePronta(n);
   }
-  if (it.tipo === 'presente') {
-    const planos = [daPilha('plano', PLANOS), daPilha('plano', PLANOS)].join(' e ');
-    const abertura = daPilha('abertura', ABERTURAS)(n);
-    const grande = it.tamanho === 'grande' || it.tamanho === 'enorme';
-    const p = `Você está feliz da vida, dançando. Escreva SÓ UMA frase curta e eufórica (até ${grande ? 26 : 20} palavras) contando o plano maluco de rico que você vai fazer agora: ${planos}.${grande ? ' Foi um agrado enorme: diga que agora é quase milionário.' : ''} NÃO agradeça, NÃO diga "que alegria", "obrigado", "valeu" nem "agrado", NÃO cumprimente e NÃO diga o nome de ninguém: a frase começa direto no plano (ex.: "Vou comprar uma boiada e botar os netos na escola particular!"). Não repita estas frases recentes: ${sessao.agrados.join(' | ') || 'nenhuma'}`;
-    let plano = (await chamaIA(p, 90)).replace(/^["“]|["”]$/g, '').trim();
-    if (!plano || /obrigad|valeu|alegria/i.test(plano.split(/[.!?]/)[0])) plano = daPilha('planoPronto', PLANO_PRONTO)(planos);
-    return abertura + ' ' + plano;
-  }
+  if (it.tipo === 'presente') return agradecimento([it]);
   if (it.tipo === 'chegada') return daPilha('chegada', CHEGADA)(n);
   return '';
 }
@@ -150,6 +142,31 @@ const PRONTAS = [
   (n) => `Lá vem você perguntar coisa, ${n}... Eu só quero andar em paz.`,
   (n) => `${n}, você não tem nada melhor pra fazer não? Eu também não, mas pelo menos eu reclamo.`,
   (n) => `Tá bom, ${n}. Anotado. Agora deixa eu passar que a calçada é pública.`,
+];
+// o que ele vai fazer de feliz: ora plano de compra de rico, ora alegria de velho
+const COISAS_DE_VELHO = ['os véi do dominó da praça vão tudo ficar com inveja', 'vou fazer uma fezinha na loteria, que o véi adora um bingo', 'vou jogar a noite toda no bingo da igreja', 'vou comprar um rádio de pilha novo pra ouvir o jogo na calçada', 'vou pagar uma rodada de caldo de cana pros véi da praça', 'vou trocar a cadeira de balanço que range', 'vou comprar o remédio da pressão sem pedir desconto', 'vou no forró de sábado e danço com a véia até amanhecer', 'vou assistir a novela numa TV de tubo novinha', 'vou levar a véia no rodízio de pizza', 'vou mandar consertar a dentadura', 'vou contar pra todo mundo na fila do banco', 'vou comprar um chapéu de palha novo pra ir na missa', 'vou comprar milho pra dar pros pombos da praça', 'vou ganhar dos netos no dominó e ainda pagar o sorvete', 'vou comprar um pijama listrado novo', 'vou na quermesse e compro todas as fichas da pescaria', 'vou pagar o fiado da padaria de três anos', 'vou passar na lotérica e fazer um jogo com os números da dentadura', 'vou mostrar pros véi do banco da praça quem é que manda agora'];
+async function agradecimento(lista) {
+  const nomes = lista.map(i => limpaNome(i.nome));
+  const juntos = nomes.length === 1 ? nomes[0] : nomes.slice(0, -1).join(', ') + ' e ' + nomes[nomes.length - 1];
+  const varios = nomes.length > 1;
+  const abertura = varios ? daPilha('aberturaGrupo', ABERTURAS_GRUPO)(juntos) : daPilha('abertura', ABERTURAS)(juntos);
+  const grande = lista.some(i => i.tamanho === 'grande' || i.tamanho === 'enorme');
+  const velho = Math.random() < .55;
+  const ideia = velho ? daPilha('velho', COISAS_DE_VELHO) : [daPilha('plano', PLANOS), daPilha('plano', PLANOS)].join(' e ');
+  const p = `Você está feliz da vida, dançando, porque ${varios ? 'várias pessoas lembraram' : 'alguém lembrou'} de você. Escreva SÓ UMA frase curta e eufórica (até ${grande ? 26 : 20} palavras), com jeito de velho do interior feliz. Ideia desta vez: ${ideia}. ${velho ? 'Exemplos do estilo: "Os véi do dominó vão tudo ficar com inveja quando eu chegar na praça hoje!"; "Vou já fazer uma fezinha na loteria, que o véi adora um bingo!".' : 'Conte o plano maluco de rico (ex.: "Vou comprar uma boiada e botar os netos na escola particular!").'}${grande ? ' Foi um agrado enorme: diga que agora é quase milionário.' : ''} NÃO agradeça, NÃO diga "que alegria", "obrigado", "valeu" nem "agrado", NÃO cumprimente e NÃO diga o nome de ninguém: a frase começa direto. Não repita estas frases recentes: ${sessao.agrados.join(' | ') || 'nenhuma'}`;
+  let resto = (await chamaIA(p, 90)).replace(/^["“]|["”]$/g, '').trim();
+  if (!resto || /obrigad|valeu|alegria/i.test(resto.split(/[.!?]/)[0])) resto = velho ? (ideia.charAt(0).toUpperCase() + ideia.slice(1) + '!') : daPilha('planoPronto', PLANO_PRONTO)(ideia);
+  return abertura + ' ' + resto;
+}
+const ABERTURAS_GRUPO = [
+  (n) => `${n}, vocês são dos meus!`,
+  (n) => `Eita, ${n}! O velho tá rico!`,
+  (n) => `${n}, vocês salvaram o meu dia!`,
+  (n) => `Olha só, ${n}! Hoje é festa!`,
+  (n) => `${n}, agora sim, gente de bem!`,
+  (n) => `Misericórdia, ${n}! Que coisa linda!`,
+  (n) => `${n}, nem minha família me trata assim!`,
+  (n) => `Para tudo! ${n}, vocês são demais!`,
 ];
 const ABERTURAS = [
   (n) => `Ô ${n}, você é das minhas!`,
@@ -311,29 +328,28 @@ function enfileira(item) {
   sessao.fila.push(item);
   const agora = Date.now();
   // presentes primeiro (o maior antes), depois comentários (só os de até 4 min, no máximo 12)
-  const pres = sessao.fila.filter(i => i.tipo === 'presente').sort((a, b) => (b.valor || 0) - (a.valor || 0) || a.t - b.t).slice(0, 8);
-  const resto = sessao.fila.filter(i => i.tipo !== 'presente' && agora - i.t < 240e3).slice(-12);
+  const pres = sessao.fila.filter(i => i.tipo === 'presente').sort((a, b) => (b.valor || 0) - (a.valor || 0) || a.t - b.t).slice(0, 15);
+  const resto = sessao.fila.filter(i => i.tipo !== 'presente' && agora - i.t < 240e3).slice(-10); // no máximo 10 comentários esperando
   sessao.fila = [...pres, ...resto];
   processa();
 }
-let seguidosPres = 0, seguidosCom = 0;
-function proximo() {
-  // ordem: 3 agradecimentos, depois 2 comentários, e repete (se faltar um tipo, vai o que tiver)
-  const temPres = sessao.fila.some(i => i.tipo === 'presente'), temCom = sessao.fila.some(i => i.tipo !== 'presente');
-  let vezPres = temPres && (seguidosPres < 3 || !temCom);
-  if (temPres && temCom && seguidosPres >= 3 && seguidosCom >= 2) { seguidosPres = 0; seguidosCom = 0; vezPres = true; }
-  let k = -1;
-  if (vezPres) k = sessao.fila.findIndex(i => i.tipo === 'presente');
-  if (k < 0) {
-    const recente = (i) => Date.now() - (sessao.respondidos.get(i.nome) || 0) < 60e3;
-    k = sessao.fila.findIndex(i => i.tipo !== 'presente' && !recente(i));
-    if (k < 0) k = sessao.fila.findIndex(i => i.tipo !== 'presente');
-    if (k < 0) k = 0;
-  }
-  const it = sessao.fila.splice(k, 1)[0];
-  if (it.tipo === 'presente') { seguidosPres++; if (seguidosCom >= 2 || !temCom) seguidosCom = 0; }
-  else { seguidosCom++; if (seguidosCom >= 2) seguidosPres = 0; }
-  return it;
+let vezDe = 'presente';
+const recenteResp = (i) => Date.now() - (sessao.respondidos.get(i.nome) || 0) < 60e3;
+function pegaGrupo() {
+  // alterna: um grupo de agradecimentos (até 3 pessoas de uma vez) e um grupo de comentários (até 3)
+  const temPres = sessao.fila.some(i => i.tipo === 'presente'), temCom = sessao.fila.some(i => i.tipo === 'comentario');
+  let tipo = vezDe;
+  if (tipo === 'presente' && !temPres) tipo = 'comentario';
+  if (tipo === 'comentario' && !temCom) tipo = temPres ? 'presente' : 'outro';
+  if (tipo === 'outro') return { tipo: 'um', itens: [sessao.fila.shift()] };
+  vezDe = tipo === 'presente' ? 'comentario' : 'presente';
+  const doTipo = sessao.fila.filter(i => i.tipo === tipo);
+  const escolhidos = [];
+  const ordem = tipo === 'comentario' ? [...doTipo.filter(i => !recenteResp(i)), ...doTipo.filter(recenteResp)] : doTipo;
+  for (const i of ordem) { if (escolhidos.length >= 3) break; if (!escolhidos.some(e => e.nome === i.nome)) escolhidos.push(i); }
+  if (process.env.DEPURA) console.log('GRUPO', tipo, escolhidos.length, 'fila', sessao.fila.map(i => i.tipo + ':' + i.nome).join(','));
+  sessao.fila = sessao.fila.filter(i => !escolhidos.includes(i));
+  return { tipo, itens: escolhidos };
 }
 // tira do começo o chamamento ("Meu amigo,", "Criatura,"...) se ele já apareceu nas últimas respostas
 const RE_CHAMA = /^\s*(ô\s+)?(meu amigo|minha amiga|minha filha|meu filho|criatura|rapaz|moça|meu caro|minha querida|meu querido)\s*[,!.…]+\s*/i;
@@ -345,22 +361,64 @@ function variaComeco(t) {
   if (chamamentos.length > 4) chamamentos.shift();
   return t;
 }
+function guardaAudio(buf) { if (!buf) return null; const id = randomUUID(); audios.set(id, { buf, t: Date.now() }); return '/audio/' + id; }
+function emiteFala(it, txt, audio, extra = {}) {
+  sessao.pendentes++; sessao.ultimaFala = Date.now();
+  io.emit('fala', { id: randomUUID(), tipo: it.tipo, nome: it.nome, arroba: it.arroba || '', foto: it.foto || '', pergunta: it.tipo === 'comentario' ? it.texto : '', presenteImg: it.giftImg || null, qtd: it.qtd || 1, tamanho: it.tamanho || '', resposta: txt, audio, ...extra });
+}
+function anotaComentario(it, txt) { sessao.respondidos.set(it.nome, Date.now()); if (sessao.respondidos.size > 500) sessao.respondidos.clear(); sessao.recentes.push(txt.slice(0, 90)); if (sessao.recentes.length > 5) sessao.recentes.shift(); }
+// vários comentários numa chamada só da IA (respostas curtas, tocadas uma atrás da outra)
+async function respostasEmGrupo(itens) {
+  const txts = new Array(itens.length).fill('');
+  const paraIA = [];
+  itens.forEach((i, k) => {
+    if (RE_CUIDADO.test(i.texto)) txts[k] = `${limpaNome(i.nome)}, agora falando sério: você importa, viu? Procura alguém de confiança ou liga pro CVV, no 188. É de graça, a qualquer hora. Se cuida.`;
+    else if (RE_SALVE.test(i.texto)) txts[k] = daPilha('salve', RECUSA_SALVE)(limpaNome(i.nome));
+    else paraIA.push(k);
+  });
+  if (paraIA.length) {
+    const lista = paraIA.map((k, j) => `${j + 1}) ${limpaNome(itens[k].nome)}: "${String(itens[k].texto).slice(0, 150)}"${RE_FE.test(itens[k].texto) ? ' (fala de Deus/fé: responda com respeito, sem piada)' : ''}`).join('\n');
+    const t = await chamaIA(`Responda RAPIDINHO estes ${paraIA.length} comentários do chat, na MESMA ordem, separados por "||" (duas barras). Cada resposta: no MÁXIMO 16 palavras, com o seu jeito rabugento, irônico e seco de sempre. Cada uma começa de um jeito diferente; no máximo UMA delas pode começar com o nome da pessoa ou com um chamamento ("meu amigo", "criatura"...). Não repita a mesma piada.\n${lista}`, 60 * paraIA.length);
+    const partes = t.split(/\s*\|\|\s*/).map(x => x.replace(/^\s*\d+\)\s*/, '').replace(/^[^:]{1,25}:\s*/, (m) => /^[A-ZÀ-Ú][a-zà-ú]+:\s*$/.test(m) ? '' : m).trim()).filter(Boolean);
+    paraIA.forEach((k, j) => { txts[k] = partes[j] || ''; });
+  }
+  for (let k = 0; k < itens.length; k++) if (!txts[k]) txts[k] = frasePronta(limpaNome(itens[k].nome));
+  return txts.map(t => variaComeco(semPresente(t).slice(0, 220)));
+}
 async function processa() {
   if (sessao.ocupado || !sessao.fila.length) return;
   if (sessao.pendentes >= 2) return; // espera a tela tocar o que já foi mandado
+  // agrado acabou de chegar? espera 1,5 s pra juntar quem mandou junto e agradecer todo mundo de uma vez
+  const pres = sessao.fila.filter(i => i.tipo === 'presente');
+  if (pres.length && pres.length < 3 && (vezDe === 'presente' || !sessao.fila.some(i => i.tipo === 'comentario')) && Date.now() - Math.max(...pres.map(i => i.t)) < 1500) { clearTimeout(processa.tm); processa.tm = setTimeout(processa, 500); return; }
   sessao.ocupado = true;
-  const it = proximo();
+  const g = pegaGrupo();
   try {
-    let txt = semPresente(await resposta(it)).slice(0, 300);
-    if (it.tipo === 'comentario') txt = variaComeco(txt);
-    if (!txt) throw new Error('resposta vazia');
-    const feliz = it.tipo === 'presente';
-    const { audio, qual } = await gerarAudio(txt, feliz, it.tipo === 'monologo');
-    sessao.pendentes++; sessao.ultimaFala = Date.now();
-    if (it.tipo === 'comentario') { sessao.respondidos.set(it.nome, Date.now()); if (sessao.respondidos.size > 500) sessao.respondidos.clear(); sessao.recentes.push(txt.slice(0, 90)); if (sessao.recentes.length > 5) sessao.recentes.shift(); }
-    if (feliz) { sessao.agrados.push(txt.slice(0, 90)); if (sessao.agrados.length > 5) sessao.agrados.shift(); }
-    console.log('Fala enviada: [' + it.tipo + ']', it.nome, '|', txt.slice(0, 70), '| voz:', qual);
-    io.emit('fala', { id: randomUUID(), tipo: it.tipo, nome: it.nome, arroba: it.arroba || '', foto: it.foto || '', pergunta: it.tipo === 'comentario' ? it.texto : '', presenteImg: it.giftImg || null, qtd: it.qtd || 1, tamanho: it.tamanho || '', resposta: txt, audio });
+    if (g.tipo === 'presente') {
+      // até 3 pessoas agradecidas de uma vez só (todas aparecem no balão)
+      const txt = semPresente(await agradecimento(g.itens)).slice(0, 320);
+      const { audio, qual } = await gerarAudio(txt, true, false);
+      sessao.agrados.push(txt.slice(0, 90)); if (sessao.agrados.length > 5) sessao.agrados.shift();
+      console.log('Fala enviada: [presente x' + g.itens.length + ']', g.itens.map(i => i.nome).join(', '), '|', txt.slice(0, 70), '| voz:', qual);
+      emiteFala(g.itens[0], txt, audio, { pessoas: g.itens.map(i => ({ nome: i.nome, arroba: i.arroba || '', foto: i.foto || '', presenteImg: i.giftImg || null, qtd: i.qtd || 1 })) });
+    } else if (g.tipo === 'comentario' && g.itens.length > 1) {
+      const txts = await respostasEmGrupo(g.itens);
+      const bufs = await Promise.all(txts.map(t => vozFish(t, sessao.voz, false).then(b => b || vozEdge(t))));
+      g.itens.forEach((it, k) => {
+        anotaComentario(it, txts[k]);
+        console.log('Fala enviada: [comentario em grupo]', it.nome, '|', txts[k].slice(0, 70));
+        emiteFala(it, txts[k], guardaAudio(bufs[k]));
+      });
+    } else {
+      const it = g.itens[0];
+      let txt = semPresente(await resposta(it)).slice(0, 300);
+      if (it.tipo === 'comentario') txt = variaComeco(txt);
+      if (!txt) throw new Error('resposta vazia');
+      const { audio, qual } = await gerarAudio(txt, false, it.tipo === 'monologo');
+      if (it.tipo === 'comentario') anotaComentario(it, txt);
+      console.log('Fala enviada: [' + it.tipo + ']', it.nome, '|', txt.slice(0, 70), '| voz:', qual);
+      emiteFala(it, txt, audio);
+    }
   } catch (e) { console.log('Erro na fala:', e.message); }
   sessao.ocupado = false;
   processa();

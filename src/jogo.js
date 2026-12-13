@@ -190,6 +190,20 @@ function mostraBalao(f) {
   const presente = f.tipo === 'presente';
   if (!(f.tipo === 'comentario' || presente || f.tipo === 'chegada')) { escondeBalao(); return; }
   balao.className = presente ? 'vip' : '';
+  const lista = document.getElementById('b-lista'); lista.textContent = '';
+  if (presente && f.pessoas && f.pessoas.length > 1) {
+    // várias pessoas agradecidas de uma vez: uma linha para cada (foto, @ e o que mandou)
+    balao.className = 'vip grupo';
+    for (const p of f.pessoas) {
+      const l = document.createElement('div'); l.className = 'b-linha';
+      if (p.foto) { const im = document.createElement('img'); im.className = 'f'; im.src = p.foto; l.appendChild(im); }
+      const nm = document.createElement('span'); nm.textContent = p.arroba ? '@' + p.arroba : p.nome; l.appendChild(nm);
+      if (p.presenteImg) { const g = document.createElement('img'); g.className = 'p'; g.src = p.presenteImg; l.appendChild(g); }
+      if (p.qtd > 1) { const q = document.createElement('b'); q.textContent = 'x' + p.qtd; l.appendChild(q); }
+      lista.appendChild(l);
+    }
+    balao.style.display = 'block'; balao.classList.add('entra'); bw = 0; return;
+  }
   bFoto.style.display = f.foto ? '' : 'none'; if (f.foto) bFoto.src = f.foto;
   bNome.textContent = f.arroba ? '@' + f.arroba : (f.nome || '');
   bPerg.textContent = '';

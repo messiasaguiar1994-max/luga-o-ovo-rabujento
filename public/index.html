@@ -30,6 +30,14 @@
   #placa-luga { position: absolute; left: 0; top: 0; z-index: 3; text-align: center; pointer-events: none; background: linear-gradient(#ffcf5a, #f0a43a); color: #3a1d00; border: calc(var(--u) * .45) solid #3a1d00; border-radius: calc(var(--u) * 2.2); padding: calc(var(--u) * .7) calc(var(--u) * 2.2); box-shadow: 0 calc(var(--u) * .6) 0 rgba(0,0,0,.35); transition: opacity .25s; white-space: nowrap; }
   #placa-luga b { display: block; font: 900 calc(var(--u) * 3.9) 'Arial Black', Arial, sans-serif; line-height: 1.1; }
   #placa-luga span { display: block; font: 800 calc(var(--u) * 3) 'Segoe UI', Arial, sans-serif; color: #7a2e00; }
+  #b-lista { display: none; }
+  #balao.grupo .b-topo, #balao.grupo #b-perg { display: none; }
+  #balao.grupo #b-lista { display: flex; flex-direction: column; gap: calc(var(--b) * 2.2); }
+  .b-linha { display: flex; align-items: center; gap: calc(var(--b) * 2.4); }
+  .b-linha img.f { width: calc(var(--b) * 13); height: calc(var(--b) * 13); flex: none; border-radius: 50%; border: calc(var(--b) * .7) solid #fbbf24; object-fit: cover; background: #f5b26b; box-shadow: 0 0 0 calc(var(--b) * .5) #1b1b1b; }
+  .b-linha span { flex: 1; min-width: 0; font-size: calc(var(--b) * 5.4); color: #b4541b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .b-linha img.p { height: calc(var(--b) * 10); width: auto; }
+  .b-linha b { font: 900 calc(var(--b) * 6) 'Segoe UI', sans-serif; color: #c2410c; }
   #status { position: absolute; bottom: calc(var(--u) * 2); left: calc(var(--u) * 2); color: #fff; font: 600 calc(var(--u) * 2.4) Arial; background: rgba(0,0,0,.55); padding: 5px 9px; border-radius: 8px; transition: opacity 1s; z-index: 4; }
   #status.ok { color: #86efac; }
   #testes { position: absolute; left: 50%; bottom: calc(var(--u) * 9); transform: translateX(-50%); z-index: 6; display: none; flex-wrap: wrap; gap: calc(var(--u) * 1.5); justify-content: center; width: 92%; }
@@ -51,7 +59,7 @@
 <div id="palco">
   <div id="cena"></div>
   <div id="placa-luga"><b>Luga, o ovo arrogante</b><span>Fale com ele</span></div>
-  <div id="balao"><div class="b-topo"><img id="b-foto" alt=""><span id="b-nome"></span></div><div id="b-perg"></div></div>
+  <div id="balao"><div class="b-topo"><img id="b-foto" alt=""><span id="b-nome"></span></div><div id="b-perg"></div><div id="b-lista"></div></div>
   <div id="testes"><button data-t="c">Comentário</button><button data-t="p">Agrado</button><button data-t="g">Agrado grande</button></div>
   <div id="status"></div>
 </div>
