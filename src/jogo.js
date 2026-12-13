@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { montaTrecho, montaCeu, montaPassaros, TRECHO, CALCADA_X } from './cidade.js';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { montaTrecho, montaCeu, montaPassaros, montaCarros, TRECHO, CALCADA_X } from './cidade.js';
 
 // ---------------- configuração (link > o que ficou salvo)
 const qs = new URLSearchParams(location.search);
@@ -39,6 +40,7 @@ scene.add(sol, sol.target);
 { const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), .04).texture; scene.environmentIntensity = .35; pm.dispose(); }
 const ceu = montaCeu(scene);
 const passaros = montaPassaros(scene);
+const carros = montaCarros(scene);
 
 // ---------------- rua infinita: trechos na frente são criados, os de trás são apagados
 const trechos = new Map();
@@ -106,8 +108,7 @@ function atualizaLuga(dt, t) {
   } else if (luga.modo === 'fechaCara' && t > luga.ate) {
     luga.modo = 'andar'; luga.prox = t + 15 + Math.random() * 15; toca('andar');
   }
-  luga.obj.position.set(CALCADA_X, .14, luga.z);
-  mexeQueixo(dt, t);
+  luga.obj.position.set(CALCADA_X, .16, luga.z);
   // vira um pouco para a câmera quando fala
   const alvoRot = luga.falando || luga.modo === 'feliz' ? -.15 : 0;
   luga.obj.rotation.y += (alvoRot - luga.obj.rotation.y) * Math.min(1, dt * 4);
@@ -128,6 +129,69 @@ function mexeQueixo(dt, t) {
   abre += (alvo - abre) * Math.min(1, dt * 22);
   qDelta.setFromAxisAngle(QX, abre * THREE.MathUtils.degToRad(16));
   luga.queixo.quaternion.multiply(qDelta);
+}
+
+// ---------------- pessoas andando na calçada do outro lado da rua
+const ROUPAS = [0xd63a2f, 0x7f9a3a, 0x9c6b3e, 0xa8a8a8, 0x6aa0e0, 0xb03060, 0xe0b040, 0x3a3a3a, 0x3fa39b, 0xe8dcc0, 0xb070c0, 0xe07a2a];
+const PELES = [[1, 1, 1], [1.25, 1.18, 1.1], [1.55, 1.42, 1.3], [1.8, 1.62, 1.45], [.85, .85, .85]];
+function recolorTex(img, roupa, pele) {
+  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height), p = d.data;
+  const rc = new THREE.Color(roupa); const R = rc.r * 255, G = rc.g * 255, B = rc.b * 255;
+  let soma = 0, cont = 0;
+  for (let i = 0; i < p.length; i += 16) { const r = p[i], gg = p[i + 1], b = p[i + 2]; if (b > r + 12 && b > gg) { soma += (r + gg + b) / 3; cont++; } }
+  const media = cont ? soma / cont : 60;
+  for (let i = 0; i < p.length; i += 4) {
+    const r = p[i], gg = p[i + 1], b = p[i + 2];
+    if (b > r + 12 && b > gg) { const L = Math.min(1.6, (r + gg + b) / 3 / media) * 1.15; p[i] = Math.min(255, R * L); p[i + 1] = Math.min(255, G * L); p[i + 2] = Math.min(255, B * L); }
+    else if (r > b + 18 && r >= gg) { p[i] = Math.min(255, r * pele[0]); p[i + 1] = Math.min(255, gg * pele[1]); p[i + 2] = Math.min(255, b * pele[2]); }
+  }
+  g.putImageData(d, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; return t;
+}
+const pedestres = [];
+const N_PEDESTRES = 7;
+new GLTFLoader().load('models/npc.glb', (g) => {
+  const base = g.scene; base.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(base, true), h0 = box.max.y - box.min.y;
+  let armScale = 1; base.traverse(o => { if (o.name === 'Armature') armScale = o.scale.x; });
+  const clip = g.animations[0]; let passo = 1.5;
+  // tira o deslocamento da animação (quem move a pessoa é o jogo) e mede a velocidade certa dos passos
+  for (const tr of clip.tracks) if (/Hips\.position$/.test(tr.name)) { const v = tr.values, n = v.length; passo = Math.abs(v[n - 2] - v[1]) * armScale / h0 / clip.duration; for (let k = 0; k < n; k += 3) { v[k] = v[0]; v[k + 1] = v[1]; } }
+  let srcMat = null; base.traverse(o => { if (o.isMesh) srcMat = o.material; });
+  for (let k = 0; k < N_PEDESTRES; k++) {
+    const m = cloneSkinned(base);
+    const altura = 1.6 + Math.random() * .3, sc = altura / h0;
+    const mat = srcMat.clone(); if (srcMat.map) mat.map = recolorTex(srcMat.map.image, ROUPAS[(k * 5) % ROUPAS.length], PELES[k % PELES.length]); mat.metalness = 0; mat.roughness = .9; mat.transparent = true;
+    m.traverse(o => { if (o.isMesh) { o.material = mat; o.frustumCulled = false; o.castShadow = false; } });
+    m.scale.setScalar(sc); m.position.y = -box.min.y * sc;
+    const holder = new THREE.Group(); holder.add(m); scene.add(holder);
+    const mixer = new THREE.AnimationMixer(m); const a = mixer.clipAction(clip); a.play(); a.time = Math.random() * clip.duration;
+    // metade anda do outro lado da rua; a outra metade na calçada do Luga, lá atrás dele
+    const ladoLuga = k % 2 === 0;
+    const p = { obj: holder, mixer, mat, vel: passo * altura * (.9 + Math.random() * .15), dir: k % 3 ? -1 : 1, ladoLuga, x: ladoLuga ? 5.45 : -(4.1 + (k % 3) * .45), aparece: 1 };
+    p.z = luga.z - 8 - k * 6;
+    pedestres.push(p);
+  }
+}, undefined, (e) => relata('pedestres: ' + e.message));
+function atualizaPedestres(dt) {
+  for (const p of pedestres) {
+    p.mixer.update(dt);
+    p.z += p.dir * p.vel * dt;
+    // a câmera olha para trás do Luga: as pessoas andam lá no fundo e somem/aparecem devagar
+    const perto = luga.z - p.z; // distância atrás do Luga
+    if (perto > 60 || (p.dir > 0 && perto < (p.ladoLuga ? 3 : -4))) {
+      p.dir = Math.random() < .55 ? -1 : 1;
+      p.z = p.dir < 0 ? luga.z - (p.ladoLuga ? 3.5 : 2) - Math.random() * 6 : luga.z - 45 - Math.random() * 12;
+      p.aparece = 0;
+    }
+    p.aparece = Math.min(1, p.aparece + dt / 1.2);
+    let op = p.aparece;
+    if (p.dir > 0) op = Math.min(op, Math.max(0, (perto - (p.ladoLuga ? 3 : -4)) / 3)); // quem vem na direção dele some antes de chegar
+    p.mat.opacity = op; p.obj.visible = op > .01;
+    p.obj.position.set(p.x, .14, p.z); p.obj.rotation.y = p.dir > 0 ? 0 : Math.PI;
+  }
 }
 
 // ---------------- balão com foto, @ e comentário
@@ -317,6 +381,8 @@ renderer.setAnimationLoop(() => {
   ceu.ceu.position.set(camera.position.x, 0, camera.position.z);
   ceu.nuvens.position.z = luga.z * .6; ceu.nuvens.position.x = Math.sin(t * .01) * 10;
   passaros.atualiza(t, luga.z);
+  carros.atualiza(dt, luga.z);
+  atualizaPedestres(dt);
   renderer.render(scene, camera);
   posicionaBalao();
 });

@@ -15,7 +15,7 @@ const FISH_MODEL = process.env.FISH_MODEL || 's2.1-pro-free';
 const FISH_VOICE_ID = process.env.FISH_VOICE_ID || '';
 const EDGE_VOICE = process.env.EDGE_VOICE || 'pt-BR-AntonioNeural';
 const EULER_API_KEY = process.env.EULER_API_KEY || '';
-const MONOLOGO_SEG = Number(process.env.MONOLOGO_SEG || 30); // segundos de silêncio até ele resmungar sozinho (0 desliga)
+const MONOLOGO_SEG = Number(process.env.MONOLOGO_SEG || 10); // segundos de silêncio até ele resmungar sozinho (0 desliga)
 
 // ---------------- log (para ver de fora o que aconteceu): /estado
 const LOGS = [];
@@ -181,6 +181,40 @@ const MONOLOGOS = [
   'Bonito esse jardim. Mas o jardineiro deve ganhar mais que eu.',
   'Minha velha pediu um anel. Dei um parafuso com porca. É quase a mesma coisa.',
   'Esse sol tá de graça e mesmo assim eu reclamo. É o costume.',
+  'Olha esse carro passando. Deve custar mais que a minha casa, meu sítio e eu juntos.',
+  'Passarinho cantando, flor cheirando... e eu aqui sem um real pra comprar um picolé.',
+  'Fui no mercado ver o preço da carne. Saí de lá vegetariano.',
+  'Meu neto disse que vai ser influenciador. Eu disse que vai ser é desempregado com celular.',
+  'Ontem achei uma moeda de cinquenta centavos na rua. Foi o melhor dia do ano.',
+  'O vizinho me deu bom dia. Desconfiei. Ninguém é bonzinho assim de graça.',
+  'Minha velha mandou eu comprar pão. Comprei. Agora tô sem dinheiro pra voltar.',
+  'Esse povo correndo de manhã cedo... Eu só corro quando o cobrador aparece.',
+  'Dentadura nova custa uma fortuna. Por isso eu só sorrio de boca fechada.',
+  'Me chamaram de arrogante. Arrogante não, meu amigo. Eu sou é sincero e sem dinheiro.',
+  'Aposentado é assim: trabalha a vida toda pra no fim contar moeda na padaria.',
+  'Essa calçada aqui é bonita. Foi a única coisa que a prefeitura fez nesses trinta anos.',
+  'Me ofereceram um cartão de crédito. Eu disse: moça, eu não tenho nem o débito.',
+  'Se eu ganhasse um real por cada besteira que me perguntam, eu já era milionário.',
+  'Meu chapéu velho sumiu. Desconfio que foi o vento ou o meu genro.',
+  'Pobre não tira férias. Pobre tira cochilo, e olhe lá.',
+  'O médico disse que eu preciso relaxar. Relaxar com que dinheiro, doutor?',
+  'Comprei um remédio pra pressão. Quando vi o preço, a pressão subiu.',
+  'Essas casas todas pintadinhas... A minha é da cor que a tinta acabou.',
+  'Tem gente que fala que o dinheiro não dá em árvore. Aqui tem árvore de monte e eu continuo liso.',
+  'Já tô andando faz meia hora e ninguém veio me dizer uma coisa boa.',
+  'Quem inventou o boleto não tinha coração.',
+  'Hoje eu acordei de bom humor. Aí lembrei que tava sem dinheiro e passou.',
+  'Meu genro pediu dinheiro emprestado. Eu emprestei um conselho: trabalhe.',
+  'Ninguém fala comigo. Melhor. Assim eu não preciso responder besteira.',
+  'Meu sonho era ter um sítio com uma vaca. Hoje eu me contento com um copo de leite.',
+  'Esse ônibus passou cheio de novo. Ainda bem que eu não tinha dinheiro pra passagem mesmo.',
+  'Dizem que o ovo é saudável. Eu sou um ovo e vivo doente de raiva.',
+  'Bonito o dia, né? Pena que a conta de luz chega igual com sol ou com chuva.',
+  'Tô procurando emprego de velho rabugento profissional. Experiência eu tenho de sobra.',
+  'Se alguém aí quiser conversar, fala logo, que eu não tenho o dia todo. Tenho, mas não quero.',
+  'Lá em casa a internet é do vizinho. Quando ele desliga, eu fico sem saber das notícias.',
+  'Antigamente o povo respeitava os mais velhos. Hoje só me pedem pra sair da frente.',
+  'Aquela padaria ali vende fiado? Não? Então nem olho pra ela.',
 ];
 function frasePronta(n) { return daPilha('pronta', PRONTAS)(n); }
 
@@ -288,7 +322,7 @@ setInterval(() => {
   if (!MONOLOGO_SEG || !io.engine.clientsCount) return;
   if (![...io.sockets.sockets.values()].some(x => x.data.iniciou)) return;
   if (sessao.ocupado || sessao.fila.length || sessao.pendentes) return;
-  if (Date.now() - sessao.ultimaFala < MONOLOGO_SEG * 1000) return;
+  if (Date.now() - Math.max(sessao.ultimaFala, sessao.ultimoTocou || 0) < MONOLOGO_SEG * 1000) return;
   sessao.ultimaFala = Date.now();
   enfileira({ tipo: 'monologo', nome: '', texto: '' });
 }, 5000);

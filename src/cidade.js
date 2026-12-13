@@ -167,20 +167,60 @@ export function montaPassaros(scene) {
   const asaG = new THREE.BufferGeometry(); asaG.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -.1, .45, 0, 0, 0, 0, .12], 3)); asaG.computeVertexNormals();
   const cores = [0x2e3a59, 0xd9483b, 0xf2b134, 0x3b7dd8];
   const lista = [];
-  for (let k = 0; k < 7; k++) {
+  for (let k = 0; k < 14; k++) {
     const mt = new THREE.MeshStandardMaterial({ color: cores[k % cores.length], side: THREE.DoubleSide, flatShading: true });
     const p = new THREE.Group(); p.add(new THREE.Mesh(corpoG, mt));
     const aE = new THREE.Mesh(asaG, mt), aD = new THREE.Mesh(asaG, mt); aD.scale.x = -1; p.add(aE, aD);
-    p.userData = { aE, aD, fase: Math.random() * 6, raio: 6 + Math.random() * 10, alt: 6 + Math.random() * 6, vel: .25 + Math.random() * .2, cx: (Math.random() - .5) * 8 };
+    p.userData = { aE, aD, fase: Math.random() * 6, raio: 4 + Math.random() * 9, alt: 3.2 + Math.random() * 5, vel: .3 + Math.random() * .25, cx: 4 + (Math.random() - .5) * 10, dz: -(7 + Math.random() * 24) }; p.scale.setScalar(1.3);
     scene.add(p); lista.push(p);
   }
   return {
     atualiza(t, zRef) {
       for (const p of lista) {
         const u = p.userData, a = t * u.vel + u.fase;
-        p.position.set(u.cx + Math.cos(a) * u.raio, u.alt + Math.sin(a * 2.3) * .8, zRef + 10 + Math.sin(a) * u.raio);
-        p.rotation.y = -a + Math.PI; // vira na direção do voo
+        p.position.set(u.cx + Math.cos(a) * u.raio, u.alt + Math.sin(a * 2.3) * .8, zRef + u.dz + Math.sin(a) * u.raio);
+        p.rotation.y = -a; // vira na direção do voo
         const bate = Math.sin(t * 14 + u.fase) * .9; u.aE.rotation.z = bate; u.aD.rotation.z = -bate;
+      }
+    },
+  };
+}
+
+// carrinhos passando pela rua (dois sentidos)
+const CORES_CARRO = ['#d93b3b', '#2f6fd6', '#f2c230', '#3fae6a', '#ffffff', '#ff8a3d', '#8a5cd6', '#25b6c9'];
+function carro(r) {
+  const L = [], V = [];
+  const c = CORES_CARRO[Math.floor(r() * CORES_CARRO.length)];
+  const comp = 3.6 + r() * .8, larg = 1.7;
+  caixa(L, larg, .55, comp, 0, .55, 0, c, .04, r);                    // corpo
+  caixa(L, larg - .12, .5, comp * .5, 0, 1.05, -comp * .05, c, .04, r); // cabine
+  caixa(V, larg - .08, .38, comp * .48 + .04, 0, 1.06, -comp * .05, '#9fc6e0'); // vidros
+  caixa(L, larg + .02, .14, .12, 0, .45, comp / 2, '#d9d9d9');          // para-choques
+  caixa(L, larg + .02, .14, .12, 0, .45, -comp / 2, '#d9d9d9');
+  for (const sx of [-1, 1]) {
+    caixa(L, .2, .12, .05, sx * .55, .62, comp / 2 + .03, '#fff6c8');   // faróis
+    caixa(L, .2, .1, .05, sx * .55, .62, -comp / 2 - .03, '#d62828');   // lanternas
+    for (const sz of [-1, 1]) { let g = new THREE.CylinderGeometry(.33, .33, .26, 12); g.rotateZ(Math.PI / 2); forma(L, g, sx * (larg / 2 - .05), .33, sz * comp * .32, '#222222', 0, r); }
+  }
+  const grupo = new THREE.Group();
+  const m = new THREE.Mesh(mergeGeometries(L, false), mat); m.castShadow = true; grupo.add(m);
+  grupo.add(new THREE.Mesh(mergeGeometries(V, false), matVidro));
+  return grupo;
+}
+export function montaCarros(scene) {
+  const r = rng(4242), lista = [];
+  for (let k = 0; k < 5; k++) {
+    const g = carro(r); scene.add(g);
+    const dir = k % 2 ? 1 : -1;
+    lista.push({ g, dir, x: dir > 0 ? 1.75 : -1.75, z: (dir > 0 ? -30 : 70) + k * 25, vel: 6 + r() * 4 });
+  }
+  return {
+    atualiza(dt, zRef) {
+      for (const c of lista) {
+        c.z += c.dir * c.vel * dt;
+        if (c.dir > 0 && c.z > zRef + 90) { c.z = zRef - 40 - Math.random() * 40; c.vel = 6 + Math.random() * 4; }
+        if (c.dir < 0 && c.z < zRef - 40) { c.z = zRef + 90 + Math.random() * 40; c.vel = 6 + Math.random() * 4; }
+        c.g.position.set(c.x, .02, c.z); c.g.rotation.y = c.dir > 0 ? 0 : Math.PI;
       }
     },
   };
