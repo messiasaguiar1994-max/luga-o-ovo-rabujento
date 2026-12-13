@@ -135,20 +135,18 @@ const placa = document.getElementById('placa-luga');
 let pw = 0, ph = 0;
 function posicionaBalao() {
   if (!luga.obj) return;
-  // placa "Luga, o ovo arrogante" logo acima da cabeça
+  // placa "Luga, o ovo arrogante" bem no alto da tela, acompanhando o Luga para os lados
   v3.set(CALCADA_X, 1.95, luga.z).project(camera);
+  const lx = (v3.x * .5 + .5) * SW, cabeca = (-v3.y * .5 + .5) * SH;
   if (!pw) { pw = placa.offsetWidth; ph = placa.offsetHeight; }
-  let px = (v3.x * .5 + .5) * SW, py = (-v3.y * .5 + .5) * SH - 8;
-  px = Math.max(pw / 2 + 6, Math.min(SW - pw / 2 - 6, px));
-  py = Math.max(ph + SH * .02, py);
-  placa.style.transform = `translate(${Math.round(px - pw / 2)}px, ${Math.round(py - ph)}px)`;
-  if (balao.style.display === 'none') { placa.style.opacity = 1; return; }
-  // balão do comentário fica ACIMA da placa (nunca no mesmo lugar)
+  const px = Math.max(pw / 2 + 6, Math.min(SW - pw / 2 - 6, lx)), pTopo = SH * .05;
+  placa.style.transform = `translate(${Math.round(px - pw / 2)}px, ${Math.round(pTopo)}px)`;
+  if (balao.style.display === 'none') return;
+  // balão do comentário fica ABAIXO da placa, logo acima da cabeça
   if (!bw) { bw = balao.offsetWidth; bh = balao.offsetHeight; }
-  let x = px, y = py - ph - SW * .045;
-  x = Math.max(bw / 2 + 8, Math.min(SW - bw / 2 - 8, x));
-  const topo = bh + SH * .03;
-  if (y < topo) { y = topo; placa.style.opacity = (y > py - ph - 4) ? 0 : 1; } else placa.style.opacity = 1; // sem espaço: a placa some enquanto o balão aparece
+  let x = Math.max(bw / 2 + 8, Math.min(SW - bw / 2 - 8, lx));
+  let y = cabeca - 14;                                   // ponta do balão em cima da cabeça
+  y = Math.max(pTopo + ph + SW * .05 + bh, Math.min(SH * .6, y)); // nunca sobe por cima da placa
   balao.style.transform = `translate(${Math.round(x - bw / 2)}px, ${Math.round(y - bh)}px)`;
 }
 // confete na comemoração
