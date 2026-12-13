@@ -86,7 +86,7 @@ REGRAS:
 const PEDIDO_PRESENTE = (n, qtd, tamanho, planos) => `${n} acabou de te fazer um agrado${qtd > 1 ? ` (${qtd} de uma vez)` : ''}. Pela PRIMEIRA vez na live você fica FELIZ DA VIDA, eufórico, com a cara toda sorridente, e está dançando agora mesmo. Agradeça pelo nome, sem dizer o que ganhou (diga "obrigado pelo agrado", "que alegria", "você é das minhas" etc.), e conte, todo animado, os planos MALUCOS de rico que você vai fazer agora: ${planos}. ${tamanho === 'grande' || tamanho === 'enorme' ? 'Foi um agrado ENORME: fique em choque, exagere, diga que agora é fazendeiro, quase milionário.' : ''} Até 32 palavras, 2 frases. Não diga o nome do que ganhou nem a palavra "presente". Não peça mais nada.`;
 const PLANOS = ['comprar um terreno', 'comprar uma boiada', 'comprar umas cabras', 'botar os netos numa escola particular', 'comprar um sítio com açude', 'comprar uma vaca leiteira', 'trocar a dentadura', 'comprar um carro de som', 'fazer um puxadinho com piscina', 'comprar um cavalo de raça', 'pagar a padaria fiada de três anos', 'abrir uma conta na lotérica', 'comprar um chapéu de couro novo', 'comprar uma galinha que bota ovo de ouro', 'levar a velha pra lua de mel na praia', 'comprar uma TV maior que a parede', 'comprar um trator', 'fazer uma festa com forró a noite toda'];
 
-const limpaNome = (n) => (n || '').replace(/[@_.]/g, ' ').replace(/\d+/g, '').trim().split(/\s+/)[0]?.replace(/^./, c => c.toUpperCase()) || 'Criatura';
+const limpaNome = (n, reserva) => { const f = (x) => String(x || '').replace(/[^\p{L}\s]/gu, ' ').trim().split(/\s+/)[0] || ''; const r = f(n) || f(reserva); return r ? r.charAt(0).toUpperCase() + r.slice(1) : 'Criatura'; }; // nome só com emoji ou número: usa o @
 const sorteia = (a) => a[Math.floor(Math.random() * a.length)];
 const RE_CUIDADO = /(sem comer|n[aã]o (t[oô]|estou|to) comendo|passando fome|dias? sem comida|me matar|suic[ií]d|me cortar|me machucar|tirar (a )?minha (pr[oó]pria )?vida|quero morrer|n[aã]o quero (mais )?viver)/i;
 const RE_FE = /\b(deus|jesus|cristo|nossa senhora|virgem maria|esp[ií]rito santo|am[eé]m|ora[çc][aã]o|orar|rezar|reza|igreja|b[ií]blia|b[eê]n[çc][aã]o|aben[çc]o|gl[oó]ria a deus|aleluia)\b/i;
@@ -146,7 +146,7 @@ const PRONTAS = [
 // o que ele vai fazer de feliz: ora plano de compra de rico, ora alegria de velho
 const COISAS_DE_VELHO = ['os véi do dominó da praça vão tudo ficar com inveja', 'vou fazer uma fezinha na loteria, que o véi adora um bingo', 'vou jogar a noite toda no bingo da igreja', 'vou comprar um rádio de pilha novo pra ouvir o jogo na calçada', 'vou pagar uma rodada de caldo de cana pros véi da praça', 'vou trocar a cadeira de balanço que range', 'vou comprar o remédio da pressão sem pedir desconto', 'vou no forró de sábado e danço com a véia até amanhecer', 'vou assistir a novela numa TV de tubo novinha', 'vou levar a véia no rodízio de pizza', 'vou mandar consertar a dentadura', 'vou contar pra todo mundo na fila do banco', 'vou comprar um chapéu de palha novo pra ir na missa', 'vou comprar milho pra dar pros pombos da praça', 'vou ganhar dos netos no dominó e ainda pagar o sorvete', 'vou comprar um pijama listrado novo', 'vou na quermesse e compro todas as fichas da pescaria', 'vou pagar o fiado da padaria de três anos', 'vou passar na lotérica e fazer um jogo com os números da dentadura', 'vou mostrar pros véi do banco da praça quem é que manda agora'];
 async function agradecimento(lista) {
-  const nomes = lista.map(i => limpaNome(i.nome));
+  const nomes = lista.map(i => limpaNome(i.nome, i.arroba));
   const juntos = nomes.length === 1 ? nomes[0] : nomes.slice(0, -1).join(', ') + ' e ' + nomes[nomes.length - 1];
   const varios = nomes.length > 1;
   const abertura = varios ? daPilha('aberturaGrupo', ABERTURAS_GRUPO)(juntos) : daPilha('abertura', ABERTURAS)(juntos);
@@ -156,7 +156,7 @@ async function agradecimento(lista) {
   const p = `Você está feliz da vida, dançando, porque ${varios ? 'várias pessoas lembraram' : 'alguém lembrou'} de você. Escreva SÓ UMA frase curta e eufórica (até ${grande ? 26 : 20} palavras), com jeito de velho do interior feliz. Ideia desta vez: ${ideia}. ${velho ? 'Exemplos do estilo: "Os véi do dominó vão tudo ficar com inveja quando eu chegar na praça hoje!"; "Vou já fazer uma fezinha na loteria, que o véi adora um bingo!".' : 'Conte o plano maluco de rico (ex.: "Vou comprar uma boiada e botar os netos na escola particular!").'}${grande ? ' Foi um agrado enorme: diga que agora é quase milionário.' : ''} NÃO agradeça, NÃO diga "que alegria", "obrigado", "valeu" nem "agrado", NÃO cumprimente e NÃO diga o nome de ninguém: a frase começa direto. Não repita estas frases recentes: ${sessao.agrados.join(' | ') || 'nenhuma'}`;
   let resto = (await chamaIA(p, 90)).replace(/^["“]|["”]$/g, '').trim();
   if (!resto || /obrigad|valeu|alegria/i.test(resto.split(/[.!?]/)[0])) resto = velho ? (ideia.charAt(0).toUpperCase() + ideia.slice(1) + '!') : daPilha('planoPronto', PLANO_PRONTO)(ideia);
-  return abertura + ' ' + resto;
+  return abertura + ' ' + semPresente(resto);
 }
 const ABERTURAS_GRUPO = [
   (n) => `${n}, vocês são dos meus!`,
@@ -328,7 +328,7 @@ function enfileira(item) {
   sessao.fila.push(item);
   const agora = Date.now();
   // presentes primeiro (o maior antes), depois comentários (só os de até 4 min, no máximo 12)
-  const pres = sessao.fila.filter(i => i.tipo === 'presente').sort((a, b) => (b.valor || 0) - (a.valor || 0) || a.t - b.t).slice(0, 15);
+  const pres = sessao.fila.filter(i => i.tipo === 'presente').sort((a, b) => (b.valor || 0) - (a.valor || 0) || a.t - b.t); // nenhum agrado é descartado: todo mundo é agradecido
   const resto = sessao.fila.filter(i => i.tipo !== 'presente' && agora - i.t < 240e3).slice(-10); // no máximo 10 comentários esperando
   sessao.fila = [...pres, ...resto];
   processa();
@@ -346,7 +346,8 @@ function pegaGrupo() {
   const doTipo = sessao.fila.filter(i => i.tipo === tipo);
   const escolhidos = [];
   const ordem = tipo === 'comentario' ? [...doTipo.filter(i => !recenteResp(i)), ...doTipo.filter(recenteResp)] : doTipo;
-  for (const i of ordem) { if (escolhidos.length >= 3) break; if (!escolhidos.some(e => e.nome === i.nome)) escolhidos.push(i); }
+  const max = tipo === 'presente' ? (doTipo.length > 12 ? 5 : doTipo.length > 6 ? 4 : 3) : 3; // muita gente mandando: agradece mais gente por vez
+  for (const i of ordem) { if (escolhidos.length >= max) break; if (!escolhidos.some(e => e.nome === i.nome)) escolhidos.push(i); }
   if (process.env.DEPURA) console.log('GRUPO', tipo, escolhidos.length, 'fila', sessao.fila.map(i => i.tipo + ':' + i.nome).join(','));
   sessao.fila = sessao.fila.filter(i => !escolhidos.includes(i));
   return { tipo, itens: escolhidos };
@@ -396,7 +397,7 @@ async function processa() {
   try {
     if (g.tipo === 'presente') {
       // até 3 pessoas agradecidas de uma vez só (todas aparecem no balão)
-      const txt = semPresente(await agradecimento(g.itens)).slice(0, 320);
+      const txt = (await agradecimento(g.itens)).slice(0, 360);
       const { audio, qual } = await gerarAudio(txt, true, false);
       sessao.agrados.push(txt.slice(0, 90)); if (sessao.agrados.length > 5) sessao.agrados.shift();
       console.log('Fala enviada: [presente x' + g.itens.length + ']', g.itens.map(i => i.nome).join(', '), '|', txt.slice(0, 70), '| voz:', qual);
