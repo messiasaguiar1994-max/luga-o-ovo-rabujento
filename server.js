@@ -155,7 +155,7 @@ const AGRADECE = [
   (n, p) => `Obrigado, ${n}! Hoje o velho tá rico! Já vou ${p}!`,
 ];
 const CHEGADA = [
-  (n) => `Chegou ${n}. Mais um pra me perguntar besteira.`,
+  (n) => `Chegou ${n}. Mais uma pessoa pra me perguntar besteira.`,
   (n) => `Ô ${n}, entra, mas limpa o pé que a calçada é nova.`,
   (n) => `${n} chegou. Bem-vindo, mas não tem café, que o pó acabou.`,
   (n) => `Olha só quem chegou, ${n}. Senta, mas a cadeira é minha.`,
@@ -322,6 +322,7 @@ setInterval(() => {
   if (!MONOLOGO_SEG || !io.engine.clientsCount) return;
   if (![...io.sockets.sockets.values()].some(x => x.data.iniciou)) return;
   if (sessao.ocupado || sessao.fila.length || sessao.pendentes) return;
+  if (Date.now() - (sessao.ultimoComentario || 0) < 15000) return;
   if (Date.now() - Math.max(sessao.ultimaFala, sessao.ultimoTocou || 0) < MONOLOGO_SEG * 1000) return;
   sessao.ultimaFala = Date.now();
   enfileira({ tipo: 'monologo', nome: '', texto: '' });
@@ -386,6 +387,7 @@ async function conectar(usuario) {
     console.log('Comentário:', nome, '→', texto);
     if (!comentarioOk(nome, texto)) return;
     if (sessao.fila.filter(i => i.nome === nome && i.tipo === 'comentario').length >= 2) return;
+    sessao.ultimoComentario = Date.now();
     enfileira({ tipo: 'comentario', nome, arroba: d.user?.uniqueId || '', foto: foto(d.user), texto: texto.slice(0, 150) });
   });
   live.on(WebcastEvent.GIFT, (d) => {

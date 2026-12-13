@@ -299,7 +299,8 @@ async function tocarAudio(texto, url) {
 
 // ---------------- fila de falas (o servidor manda; esta tela toca e avisa quando terminou)
 const fila = []; let tocando = false; const vistas = new Set();
-function recebeFala(f) { if (vistas.has(f.id)) return; vistas.add(f.id); if (vistas.size > 300) vistas.clear(); if (f.tipo === 'presente') { const i = fila.findIndex(x => x.tipo !== 'presente'); if (i >= 0) fila.splice(i, 0, f); else fila.push(f); } else fila.push(f); proxima(); }
+function recebeFala(f) { if (vistas.has(f.id)) return; vistas.add(f.id); if (vistas.size > 300) vistas.clear();
+  if (f.tipo !== 'monologo') for (let i = fila.length - 1; i >= 0; i--) if (fila[i].tipo === 'monologo') { const m = fila.splice(i, 1)[0]; if (m.onDone) m.onDone(); } // quem comentou passa na frente do resmungo if (f.tipo === 'presente') { const i = fila.findIndex(x => x.tipo !== 'presente'); if (i >= 0) fila.splice(i, 0, f); else fila.push(f); } else fila.push(f); proxima(); }
 async function proxima() {
   if (tocando || !fila.length || !luga.obj) { if (!luga.obj && fila.length) setTimeout(proxima, 500); return; }
   tocando = true;
