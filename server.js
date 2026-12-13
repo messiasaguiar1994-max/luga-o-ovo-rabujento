@@ -129,9 +129,12 @@ async function resposta(it) {
   }
   if (it.tipo === 'presente') {
     const planos = [daPilha('plano', PLANOS), daPilha('plano', PLANOS)].join(' e ');
-    if (sessao.agrados.length) { /* evita repetir */ }
-    const p = PEDIDO_PRESENTE(n, it.qtd, it.tamanho, planos) + (sessao.agrados.length ? `\nNão repita estes agradecimentos recentes: ${sessao.agrados.join(' | ')}` : '');
-    return (await chamaIA(p, 140)) || daPilha('agradece', AGRADECE)(n, planos);
+    const abertura = daPilha('abertura', ABERTURAS)(n);
+    const grande = it.tamanho === 'grande' || it.tamanho === 'enorme';
+    const p = `Você está feliz da vida, dançando. Escreva SÓ UMA frase curta e eufórica (até ${grande ? 26 : 20} palavras) contando o plano maluco de rico que você vai fazer agora: ${planos}.${grande ? ' Foi um agrado enorme: diga que agora é quase milionário.' : ''} NÃO agradeça, NÃO diga "que alegria", "obrigado", "valeu" nem "agrado", NÃO cumprimente e NÃO diga o nome de ninguém: a frase começa direto no plano (ex.: "Vou comprar uma boiada e botar os netos na escola particular!"). Não repita estas frases recentes: ${sessao.agrados.join(' | ') || 'nenhuma'}`;
+    let plano = (await chamaIA(p, 90)).replace(/^["“]|["”]$/g, '').trim();
+    if (!plano || /obrigad|valeu|alegria/i.test(plano.split(/[.!?]/)[0])) plano = daPilha('planoPronto', PLANO_PRONTO)(planos);
+    return abertura + ' ' + plano;
   }
   if (it.tipo === 'chegada') return daPilha('chegada', CHEGADA)(n);
   return '';
@@ -147,6 +150,36 @@ const PRONTAS = [
   (n) => `Lá vem você perguntar coisa, ${n}... Eu só quero andar em paz.`,
   (n) => `${n}, você não tem nada melhor pra fazer não? Eu também não, mas pelo menos eu reclamo.`,
   (n) => `Tá bom, ${n}. Anotado. Agora deixa eu passar que a calçada é pública.`,
+];
+const ABERTURAS = [
+  (n) => `Ô ${n}, você é das minhas!`,
+  (n) => `Eita, ${n}! Pela primeira vez no ano eu sorri!`,
+  (n) => `Agora sim, ${n}! Isso é que é gente de bem!`,
+  (n) => `${n}, segura meu chapéu que o velho ficou rico!`,
+  (n) => `Valeu, ${n}! Hoje até o meu bigode tá feliz!`,
+  (n) => `${n}, meu coração de ovo até amoleceu!`,
+  (n) => `Olha só quem lembrou do velho: ${n}!`,
+  (n) => `Ai, ${n}, assim eu me emociono!`,
+  (n) => `${n}, você salvou o meu dia!`,
+  (n) => `Ô beleza, ${n}! O velho tá rico!`,
+  (n) => `Misericórdia, ${n}! Que coisa linda!`,
+  (n) => `${n}, você é a única pessoa que presta nessa cidade!`,
+  (n) => `Eu tô sorrindo, ${n}! Isso é raro, aproveita!`,
+  (n) => `Hoje é festa, ${n}!`,
+  (n) => `${n}, se eu tivesse um troféu, era seu!`,
+  (n) => `Uhuu, ${n}! O rabugento tá dançando!`,
+  (n) => `Que gesto bonito, ${n}!`,
+  (n) => `${n}, você é o anjo da guarda dos aposentados!`,
+  (n) => `Para tudo, ${n}! O velho tá feliz!`,
+  (n) => `${n}, agora eu gostei de você!`,
+  (n) => `Ê laiá, ${n}! Que coisa boa!`,
+  (n) => `${n}, nem minha família me trata tão bem!`,
+];
+const PLANO_PRONTO = [
+  (p) => `Agora eu vou ${p}!`,
+  (p) => `Já tô indo ${p}!`,
+  (p) => `Segura que agora eu vou ${p}!`,
+  (p) => `Amanhã mesmo eu vou ${p}!`,
 ];
 const AGRADECE = [
   (n, p) => `Ô ${n}, que alegria! Você é das minhas! Agora eu vou ${p}!`,
@@ -283,19 +316,23 @@ function enfileira(item) {
   sessao.fila = [...pres, ...resto];
   processa();
 }
-let seguidosPres = 0;
+let seguidosPres = 0, seguidosCom = 0;
 function proximo() {
-  // no máximo 3 agradecimentos seguidos; depois 1 comentário, se tiver
-  const temCom = sessao.fila.some(i => i.tipo !== 'presente');
+  // ordem: 3 agradecimentos, depois 2 comentários, e repete (se faltar um tipo, vai o que tiver)
+  const temPres = sessao.fila.some(i => i.tipo === 'presente'), temCom = sessao.fila.some(i => i.tipo !== 'presente');
+  let vezPres = temPres && (seguidosPres < 3 || !temCom);
+  if (temPres && temCom && seguidosPres >= 3 && seguidosCom >= 2) { seguidosPres = 0; seguidosCom = 0; vezPres = true; }
   let k = -1;
-  if (seguidosPres < 3 || !temCom) k = sessao.fila.findIndex(i => i.tipo === 'presente');
+  if (vezPres) k = sessao.fila.findIndex(i => i.tipo === 'presente');
   if (k < 0) {
     const recente = (i) => Date.now() - (sessao.respondidos.get(i.nome) || 0) < 60e3;
     k = sessao.fila.findIndex(i => i.tipo !== 'presente' && !recente(i));
+    if (k < 0) k = sessao.fila.findIndex(i => i.tipo !== 'presente');
     if (k < 0) k = 0;
   }
   const it = sessao.fila.splice(k, 1)[0];
-  seguidosPres = it.tipo === 'presente' ? seguidosPres + 1 : 0;
+  if (it.tipo === 'presente') { seguidosPres++; if (seguidosCom >= 2 || !temCom) seguidosCom = 0; }
+  else { seguidosCom++; if (seguidosCom >= 2) seguidosPres = 0; }
   return it;
 }
 // tira do começo o chamamento ("Meu amigo,", "Criatura,"...) se ele já apareceu nas últimas respostas
