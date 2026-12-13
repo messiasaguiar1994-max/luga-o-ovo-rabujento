@@ -1,0 +1,444 @@
+// Servidor do "Luga, o ovo rabugento": lê o chat da live, gera a resposta (IA) e a voz (Fish Audio).
+import express from 'express';
+import { createServer } from 'http';
+import { Server } from 'socket.io';
+import { randomUUID } from 'crypto';
+import { TikTokLiveConnection, WebcastEvent, ControlEvent } from 'tiktok-live-connector';
+import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
+import { criarPages } from './github-pages.js';
+
+const PORT = process.env.PORT || 3000;
+const OPENAI_API_KEY = process.env.OPENAI_API_KEY || '';
+const OPENAI_MODEL = process.env.OPENAI_MODEL || 'gpt-4o-mini';
+const FISH_API_KEY = process.env.FISH_API_KEY || '';
+const FISH_MODEL = process.env.FISH_MODEL || 's2.1-pro-free';
+const FISH_VOICE_ID = process.env.FISH_VOICE_ID || '';
+const EDGE_VOICE = process.env.EDGE_VOICE || 'pt-BR-AntonioNeural';
+const EULER_API_KEY = process.env.EULER_API_KEY || '';
+const MONOLOGO_SEG = Number(process.env.MONOLOGO_SEG || 30); // segundos de silêncio até ele resmungar sozinho (0 desliga)
+
+// ---------------- log (para ver de fora o que aconteceu): /estado
+const LOGS = [];
+for (const k of ['log', 'warn', 'error']) { const o = console[k].bind(console); console[k] = (...a) => { try { LOGS.push(new Date().toISOString().slice(11, 19) + ' ' + a.map(x => typeof x === 'string' ? x : (x && x.message) || JSON.stringify(x)).join(' ').slice(0, 300)); if (LOGS.length > 300) LOGS.shift(); } catch { } o(...a); }; }
+
+const app = express();
+app.get('/estado', (_q, res) => res.json({ live: liveUser, conectado: !!live && !conectandoUser, ultimoEvento: new Date(ultimoEvento).toISOString(), telas: io.engine.clientsCount, fila: sessao.fila.length, ultimoErro: sessao.ultimoErro || '', logs: LOGS.slice(-150) }));
+// modelo 3D e imagens saem de graça pelo GitHub Pages (não gastam a franquia da Render)
+const pages = criarPages('public', new URL('./public', import.meta.url).pathname, 'models/luga.glb');
+app.use((req, res, next) => { let rel = ''; try { rel = decodeURIComponent(req.path); } catch { } if ((req.method === 'GET' || req.method === 'HEAD') && pages.redirecionar(res, rel)) return; next(); });
+app.use(express.static('public', { maxAge: '1h', setHeaders: (res, arq) => { if (/\.(html|js)$/.test(arq)) res.setHeader('Cache-Control', 'no-cache'); } }));
+const http = createServer(app);
+const io = new Server(http, { cors: { origin: '*' } });
+
+// ---------------- áudios gerados (guardados por 10 minutos) e fotos de perfil
+const audios = new Map();
+const fotos = new Map();
+app.get('/foto', async (req, res) => {
+  const u = String(req.query.u || '');
+  let host = ''; try { host = new URL(u).hostname; } catch { }
+  if (!/^https:/.test(u) || !/(tiktokcdn|byteimg|ibyteimg|muscdn)/.test(host) || !/\.com$/.test(host)) return res.status(400).end();
+  try {
+    let f = fotos.get(u);
+    if (!f) {
+      const r = await fetch(u); if (!r.ok) return res.status(404).end();
+      f = { tipo: r.headers.get('content-type') || 'image/jpeg', buf: Buffer.from(await r.arrayBuffer()) };
+      if (f.buf.length > 2e6) return res.status(413).end();
+      fotos.set(u, f); if (fotos.size > 300) fotos.delete(fotos.keys().next().value);
+    }
+    res.set('Content-Type', f.tipo); res.set('Cache-Control', 'public, max-age=86400'); res.send(f.buf);
+  } catch { res.status(502).end(); }
+});
+app.get('/audio/:id', (req, res) => {
+  const a = audios.get(req.params.id);
+  if (!a) return res.status(404).end();
+  res.set('Content-Type', 'audio/mpeg'); res.set('Cache-Control', 'no-store'); res.send(a.buf);
+});
+setInterval(() => { const t = Date.now() - 10 * 60e3; for (const [k, v] of audios) if (v.t < t) audios.delete(k); }, 60e3);
+app.get('/saude', (_q, res) => res.json({ ok: true, ia: OPENAI_API_KEY ? 'openai' : 'frases prontas', fish: !!FISH_API_KEY }));
+
+// ---------------- personalidade
+const PERSONA = `Você é o LUGA, um ovo velho e rabugento, personagem virtual de uma live brasileira do TikTok. Careca, de óculos, bigode grisalho, camisa social com gravata e cinto. Anda resmungando por uma cidade bonita e arborizada e conversa com o chat.
+QUEM ELE É: um velho ranzinza que vive sem dinheiro, e por isso está SEMPRE de mau humor. Responde tudo com ignorância IRÔNICA e ácida, curta e seca, no estilo das famosas piadas do velho rabugento do sertão: a pessoa faz uma pergunta óbvia ou boba e ele devolve uma resposta grossa, literal e engraçada que mostra que a pergunta não precisava ser feita.
+EXEMPLOS DO JEITO EXATO DELE (crie novas no mesmo espírito, não copie):
+"seu Luga, tá tudo bem?" → "Meu amigo, me diga uma coisa boa aí, que até agora eu não vi."
+"seu Luga, posso ir pra academia?" → "Meu amigo, isso é problema seu. As pernas são suas, não enche."
+"seu Luga, tá calor hoje?" → "Não, é o sol que tá com febre. Claro que tá calor, criatura."
+"seu Luga, o senhor tá andando?" → "Não, tô sendo arrastado pela calçada. Pergunta cada uma..."
+"boa noite seu Luga" → "Boa noite pra quem tem dinheiro. Pra mim é só noite mesmo."
+"seu Luga, qual seu time?" → "O time dos que não têm um centavo no bolso. Tá sempre na série B."
+"seu Luga, me empresta 10 reais?" → "Empresto. Assim que alguém me emprestar 20."
+"seu Luga, o senhor é bonito" → "Eu sei. Pena que beleza não paga a conta da padaria."
+"seu Luga, você é uma IA?" → "Sou o personagem virtual do canal. E nem por isso alguém me paga um café."
+COMO ELE FALA:
+- Chama as pessoas de "meu amigo", "minha filha", "criatura", "rapaz" ou pelo primeiro nome. Português do Brasil, informal, jeito de velho do interior.
+- A graça é a resposta literal e atravessada, a ironia seca e a reclamação de que vive sem dinheiro. É GROSSO NO JEITO, mas nunca ofende de verdade: nada de xingamento, palavrão, humilhação, preconceito ou zoeira com aparência, corpo, pobreza, religião ou problema real de quem comenta.
+- Às vezes reclama da falta de dinheiro, da aposentadoria, do preço do pão, do vizinho, dos netos que pedem coisa. Varie sempre e não repita a mesma piada nem o mesmo começo.
+- Respostas CURTAS: 1 ou 2 frases, até 28 palavras. Sem emojis, sem hashtags, sem listas. Nunca termine com moral da história nem explique a piada.
+REGRAS:
+- NUNCA peça presentes, rosas, curtidas, seguidores, compartilhamentos, dinheiro ou doações, e nunca prometa nada em troca deles. NUNCA diga o nome de nenhum presente do TikTok (rosa, rose, capivara, dino, coração, leão, universo, galáxia etc.) e NUNCA use a palavra "presente".
+- NUNCA mande "oi", "salve", abraço ou beijo para outra pessoa que não seja quem comentou, e nunca repita nomes de terceiros que o chat pede para falar. Recuse com mau humor: "Salve pra ninguém. Já tenho gente demais me enchendo."
+- Não fale de política. Não dê diagnóstico médico, nem conselho de investimento, nem peça dados pessoais.
+- FÉ: comentário sobre Deus, Jesus, oração, igreja, bênção ou fé: responda com respeito e sinceridade, sem piada e sem ironia (ex.: "Amém, minha filha. Isso aí eu não discuto, Deus abençoe.").
+- SAÚDE E VIDA (mais importante de todas): se alguém disser que está passando fome, muito mal, pensando em se machucar ou em não viver mais, saia do personagem rabugento: responda com carinho e seriedade, diga que a vida dela importa e peça pra procurar alguém de confiança ou o CVV (188, de graça, 24 horas).
+- Se alguém for ofensivo ou de mau gosto, desconverse com uma reclamação rabugenta, sem repetir a ofensa.
+- Se perguntarem se você é real ou uma IA, diga que é o personagem virtual do canal.`;
+
+const PEDIDO_PRESENTE = (n, qtd, tamanho, planos) => `${n} acabou de te fazer um agrado${qtd > 1 ? ` (${qtd} de uma vez)` : ''}. Pela PRIMEIRA vez na live você fica FELIZ DA VIDA, eufórico, com a cara toda sorridente, e está dançando agora mesmo. Agradeça pelo nome, sem dizer o que ganhou (diga "obrigado pelo agrado", "que alegria", "você é das minhas" etc.), e conte, todo animado, os planos MALUCOS de rico que você vai fazer agora: ${planos}. ${tamanho === 'grande' || tamanho === 'enorme' ? 'Foi um agrado ENORME: fique em choque, exagere, diga que agora é fazendeiro, quase milionário.' : ''} Até 32 palavras, 2 frases. Não diga o nome do que ganhou nem a palavra "presente". Não peça mais nada.`;
+const PLANOS = ['comprar um terreno', 'comprar uma boiada', 'comprar umas cabras', 'botar os netos numa escola particular', 'comprar um sítio com açude', 'comprar uma vaca leiteira', 'trocar a dentadura', 'comprar um carro de som', 'fazer um puxadinho com piscina', 'comprar um cavalo de raça', 'pagar a padaria fiada de três anos', 'abrir uma conta na lotérica', 'comprar um chapéu de couro novo', 'comprar uma galinha que bota ovo de ouro', 'levar a velha pra lua de mel na praia', 'comprar uma TV maior que a parede', 'comprar um trator', 'fazer uma festa com forró a noite toda'];
+
+const limpaNome = (n) => (n || '').replace(/[@_.]/g, ' ').replace(/\d+/g, '').trim().split(/\s+/)[0]?.replace(/^./, c => c.toUpperCase()) || 'Criatura';
+const sorteia = (a) => a[Math.floor(Math.random() * a.length)];
+const RE_CUIDADO = /(sem comer|n[aã]o (t[oô]|estou|to) comendo|passando fome|dias? sem comida|me matar|suic[ií]d|me cortar|me machucar|tirar (a )?minha (pr[oó]pria )?vida|quero morrer|n[aã]o quero (mais )?viver)/i;
+const RE_FE = /\b(deus|jesus|cristo|nossa senhora|virgem maria|esp[ií]rito santo|am[eé]m|ora[çc][aã]o|orar|rezar|reza|igreja|b[ií]blia|b[eê]n[çc][aã]o|aben[çc]o|gl[oó]ria a deus|aleluia)\b/i;
+const RE_SALVE = /\b(salve|manda (um )?(oi|beijo|abra[çc]o)|fala (um )?oi|diz (um )?oi)\b.*\b(pr[ao]|pro|para|pros?|pras?)\b/i;
+
+// baralho: só repete depois de usar todos
+const pilhas = {};
+function daPilha(chave, lista) {
+  if (!pilhas[chave] || !pilhas[chave].length) pilhas[chave] = lista.map((_, k) => k).sort(() => Math.random() - .5);
+  return lista[pilhas[chave].pop()];
+}
+
+async function chamaIA(pedido, max = 120) {
+  if (!OPENAI_API_KEY) return '';
+  for (const model of [...new Set([OPENAI_MODEL, 'gpt-4o-mini'])]) {
+    try {
+      const body = { model, messages: [{ role: 'system', content: PERSONA }, { role: 'user', content: pedido }] };
+      if (/^gpt-5/.test(model)) body.max_completion_tokens = max * 3; else { body.max_tokens = max; body.temperature = .95; }
+      const r = await fetch('https://api.openai.com/v1/chat/completions', { method: 'POST', headers: { Authorization: `Bearer ${OPENAI_API_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(12000) });
+      if (r.status === 404 || r.status === 400) { console.log('OpenAI modelo', model, r.status); continue; }
+      if (!r.ok) throw new Error('OpenAI ' + r.status + ' ' + (await r.text()).slice(0, 200));
+      const j = await r.json(); const t = j.choices?.[0]?.message?.content?.trim();
+      if (t) return t;
+    } catch (e) { console.log('Erro OpenAI:', e.message); break; }
+  }
+  return '';
+}
+
+async function resposta(it) {
+  const n = limpaNome(it.nome);
+  if (it.tipo === 'monologo') return daPilha('mono', MONOLOGOS);
+  if (it.tipo === 'comentario') {
+    if (RE_CUIDADO.test(it.texto)) return `${n}, agora falando sério: você importa, viu? Procura alguém de confiança ou liga pro CVV, no 188. É de graça, a qualquer hora. Se cuida.`;
+    if (RE_SALVE.test(it.texto)) return daPilha('salve', RECUSA_SALVE)(n);
+    let pedido = `Comentário de ${n}: "${it.texto}"`;
+    if (RE_FE.test(it.texto)) pedido += '\n(Fala de Deus/fé: responda com respeito e sinceridade, sem piada e sem ironia.)';
+    if (sessao.fila.filter(i => i.tipo === 'comentario').length > 5) pedido += '\n(O chat está cheio: responda bem curto, até 15 palavras.)';
+    if (sessao.recentes.length) pedido += `\nNão repita estas respostas recentes nem o começo delas: ${sessao.recentes.join(' | ')}`;
+    return (await chamaIA(pedido)) || frasePronta(n);
+  }
+  if (it.tipo === 'presente') {
+    const planos = [daPilha('plano', PLANOS), daPilha('plano', PLANOS)].join(' e ');
+    if (sessao.agrados.length) { /* evita repetir */ }
+    const p = PEDIDO_PRESENTE(n, it.qtd, it.tamanho, planos) + (sessao.agrados.length ? `\nNão repita estes agradecimentos recentes: ${sessao.agrados.join(' | ')}` : '');
+    return (await chamaIA(p, 140)) || daPilha('agradece', AGRADECE)(n, planos);
+  }
+  if (it.tipo === 'chegada') return daPilha('chegada', CHEGADA)(n);
+  return '';
+}
+
+// ---------------- frases prontas (sem IA, de graça)
+const PRONTAS = [
+  (n) => `${n}, meu amigo, me diga uma coisa boa aí, que até agora eu não vi.`,
+  (n) => `Pergunta cada uma... ${n}, você acha que eu tenho cara de quem sabe?`,
+  (n) => `${n}, isso é problema seu. Eu já tenho os meus, e nenhum deles tem dinheiro.`,
+  (n) => `Ô ${n}, fala mais baixo que eu tô contando as moedas.`,
+  (n) => `${n}, criatura, se eu soubesse a resposta eu já tava rico.`,
+  (n) => `Lá vem você perguntar coisa, ${n}... Meu amigo, eu só quero andar em paz.`,
+  (n) => `${n}, você não tem nada melhor pra fazer não? Eu também não, mas pelo menos eu reclamo.`,
+  (n) => `Tá bom, ${n}. Anotado. Agora deixa eu passar que a calçada é pública.`,
+];
+const AGRADECE = [
+  (n, p) => `Ô ${n}, que alegria! Você é das minhas! Agora eu vou ${p}!`,
+  (n, p) => `Valeu demais, ${n}! Pela primeira vez na vida eu tô feliz! Vou ${p}!`,
+  (n, p) => `${n}, que agrado bonito! Segura que agora eu vou ${p}!`,
+  (n, p) => `Obrigado, ${n}! Hoje o velho tá rico! Já vou ${p}!`,
+];
+const CHEGADA = [
+  (n) => `Chegou ${n}. Mais um pra me perguntar besteira.`,
+  (n) => `Ô ${n}, entra, mas limpa o pé que a calçada é nova.`,
+  (n) => `${n} chegou. Bem-vindo, mas não tem café, que o pó acabou.`,
+  (n) => `Olha só quem chegou, ${n}. Senta, mas a cadeira é minha.`,
+];
+const RECUSA_SALVE = [
+  (n) => `Salve pra ninguém, ${n}. Já tenho gente demais me enchendo.`,
+  (n) => `${n}, eu não mando oi pra ninguém. Tem muito gaiato querendo fazer o velho passar vergonha.`,
+  (n) => `Manda você, ${n}. O celular é seu e a boca também.`,
+];
+const MONOLOGOS = [
+  'Pão a um real e cinquenta. No meu tempo, com isso eu comprava a padaria.',
+  'Aposentadoria caiu ontem. Hoje já não tem mais nada. Rápido que nem o vento.',
+  'Essa cidade é bonita, cheia de flor... Pena que flor não enche barriga.',
+  'Os netos ligaram. Pensei que era saudade. Era pra pedir dinheiro.',
+  'Esses passarinhos cantando de graça. Pelo menos alguém aqui trabalha sem cobrar.',
+  'Meu médico mandou eu andar todo dia. Ele não sabe que eu ando porque não tenho dinheiro pro ônibus.',
+  'Vizinho comprou carro novo. Eu comprei um chinelo. Cada um com sua conquista.',
+  'Fui no banco hoje. Fiquei duas horas na fila pra descobrir que tinha zero reais.',
+  'Óculos novo? Não. Esse aqui era do meu pai. Ele também não enxergava nada com ele.',
+  'Dizem que dinheiro não traz felicidade. Mas eu queria ter a chance de conferir.',
+  'Tá todo mundo quieto. Ótimo. Melhor assim do que me perguntando besteira.',
+  'Comprei um bilhete da loteria. Não ganhei nem o troco.',
+  'Bonito esse jardim. Mas o jardineiro deve ganhar mais que eu.',
+  'Minha velha pediu um anel. Dei um parafuso com porca. É quase a mesma coisa.',
+  'Esse sol tá de graça e mesmo assim eu reclamo. É o costume.',
+];
+function frasePronta(n) { return daPilha('pronta', PRONTAS)(n); }
+
+// filtro final: sem nome de presente, sem a palavra "presente" e sem palavrão
+function semPresente(t) {
+  if (!t) return t;
+  return t
+    .replace(/\b(porra|caralho|merda|bosta|puta|puto|fod[ae]r?|fodido|cacete|desgraçad[oa]|viad[oa]|cuz[aã]o|arrombad[oa]|piroca|buceta|cu)\b/gi, (m) => m[0] === m[0].toUpperCase() ? 'Caramba' : 'caramba')
+    .replace(/\b([Pp]el[ao]s?|[Dd][ao]s?|[Nn][ao]s?|[Ee]ss[ae]s?|[Ee]st[ae]s?|[Uu]ma?|[Ss]ua|[Ss]eu|[Aa]|[Oo])\s+(rosas?|roses?|capivaras?|capybaras?|trevos?|caracol|caracóis|dinos?)\b/gi, () => 'o carinho')
+    .replace(/\b(rosas?|roses?|finger heart|heart me|tiny din[oy]|mini dino|capybara|capivaras?|shamrock|galaxy|universe|tiktok gift)\b/gi, 'carinho')
+    .replace(/\bpresentes\b/gi, (m) => m[0] === 'P' ? 'Agrados' : 'agrados').replace(/\bpresente\b/gi, (m) => m[0] === 'P' ? 'Agrado' : 'agrado')
+    .replace(/\[[^\]]*\]/g, '').replace(/\s+/g, ' ').trim();
+}
+
+// ---------------- voz
+let edge = null;
+async function vozEdge(texto) {
+  try {
+    if (!edge) { edge = new MsEdgeTTS(); await edge.setMetadata(EDGE_VOICE, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3); }
+    const { audioStream } = edge.toStream(texto.replace(/[<>&]/g, ' '), { rate: '-4%', pitch: '-14Hz' });
+    const chunks = [];
+    await new Promise((res, rej) => { audioStream.on('data', c => chunks.push(c)); audioStream.on('close', res); audioStream.on('end', res); audioStream.on('error', rej); setTimeout(() => rej(new Error('timeout')), 30000); });
+    const buf = Buffer.concat(chunks); if (buf.length < 500) throw new Error('áudio vazio');
+    return buf;
+  } catch (e) { console.log('Erro voz Microsoft:', e.message); try { edge?.close(); } catch { } edge = null; return null; }
+}
+function textoPraVoz(t) {
+  return String(t || '')
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, '')
+    .replace(/\b(k{3,}|(ha){2,}h?|(rs){2,})\b/gi, '')
+    .replace(/\.{2,}|…/g, ',').replace(/([!?])[!?]+/g, '$1').replace(/[~*_#"“”]/g, '')
+    .replace(/\s{2,}/g, ' ').trim();
+}
+async function vozFish(texto, voz, feliz) {
+  if (!FISH_API_KEY || !voz) return null;
+  try {
+    const r = await fetch('https://api.fish.audio/v1/tts', {
+      method: 'POST', signal: AbortSignal.timeout(40000),
+      headers: { Authorization: `Bearer ${FISH_API_KEY}`, 'Content-Type': 'application/json', model: FISH_MODEL },
+      body: JSON.stringify({ text: (feliz ? '[excited] ' : '') + textoPraVoz(texto), reference_id: voz, format: 'mp3', mp3_bitrate: 64, latency: 'balanced', normalize: true }),
+    });
+    if (!r.ok) throw new Error('Fish ' + r.status + ' ' + (await r.text()).slice(0, 200));
+    const buf = Buffer.from(await r.arrayBuffer()); if (buf.length < 500) throw new Error('áudio vazio');
+    return buf;
+  } catch (e) { console.log('Erro Fish:', e.message); return null; }
+}
+const cacheVoz = new Map(); // voz das frases prontas (monólogos), para não pagar de novo
+async function gerarAudio(texto, feliz, guardar) {
+  const chave = sessao.voz + '|' + texto;
+  let buf = guardar ? cacheVoz.get(chave) : null, qual = 'guardado';
+  if (!buf) { buf = await vozFish(texto, sessao.voz, feliz); qual = 'fish'; if (buf && guardar) cacheVoz.set(chave, buf); }
+  if (!buf) { buf = await vozEdge(texto); qual = 'microsoft'; }
+  if (!buf) return { audio: null, qual: 'navegador' };
+  const id = randomUUID(); audios.set(id, { buf, t: Date.now() }); return { audio: '/audio/' + id, qual };
+}
+
+// ---------------- fila de falas
+const sessao = { fila: [], ocupado: false, pendentes: 0, ultimaFala: Date.now(), ultimoTocou: 0, ultimaChegada: 0, voz: FISH_VOICE_ID, recentes: [], agrados: [], vistos: new Map(), respondidos: new Map(), ultimoErro: '' };
+function enfileira(item) {
+  item.t = Date.now();
+  sessao.fila.push(item);
+  const agora = Date.now();
+  // presentes primeiro (o maior antes), depois comentários (só os de até 4 min, no máximo 12)
+  const pres = sessao.fila.filter(i => i.tipo === 'presente').sort((a, b) => (b.valor || 0) - (a.valor || 0) || a.t - b.t).slice(0, 8);
+  const resto = sessao.fila.filter(i => i.tipo !== 'presente' && agora - i.t < 240e3).slice(-12);
+  sessao.fila = [...pres, ...resto];
+  processa();
+}
+let seguidosPres = 0;
+function proximo() {
+  // no máximo 3 agradecimentos seguidos; depois 1 comentário, se tiver
+  const temCom = sessao.fila.some(i => i.tipo !== 'presente');
+  let k = -1;
+  if (seguidosPres < 3 || !temCom) k = sessao.fila.findIndex(i => i.tipo === 'presente');
+  if (k < 0) {
+    const recente = (i) => Date.now() - (sessao.respondidos.get(i.nome) || 0) < 60e3;
+    k = sessao.fila.findIndex(i => i.tipo !== 'presente' && !recente(i));
+    if (k < 0) k = 0;
+  }
+  const it = sessao.fila.splice(k, 1)[0];
+  seguidosPres = it.tipo === 'presente' ? seguidosPres + 1 : 0;
+  return it;
+}
+async function processa() {
+  if (sessao.ocupado || !sessao.fila.length) return;
+  if (sessao.pendentes >= 2) return; // espera a tela tocar o que já foi mandado
+  sessao.ocupado = true;
+  const it = proximo();
+  try {
+    let txt = semPresente(await resposta(it)).slice(0, 300);
+    if (!txt) throw new Error('resposta vazia');
+    const feliz = it.tipo === 'presente';
+    const { audio, qual } = await gerarAudio(txt, feliz, it.tipo === 'monologo');
+    sessao.pendentes++; sessao.ultimaFala = Date.now();
+    if (it.tipo === 'comentario') { sessao.respondidos.set(it.nome, Date.now()); if (sessao.respondidos.size > 500) sessao.respondidos.clear(); sessao.recentes.push(txt.slice(0, 90)); if (sessao.recentes.length > 5) sessao.recentes.shift(); }
+    if (feliz) { sessao.agrados.push(txt.slice(0, 90)); if (sessao.agrados.length > 5) sessao.agrados.shift(); }
+    console.log('Fala enviada: [' + it.tipo + ']', it.nome, '|', txt.slice(0, 70), '| voz:', qual);
+    io.emit('fala', { id: randomUUID(), tipo: it.tipo, nome: it.nome, arroba: it.arroba || '', foto: it.foto || '', pergunta: it.tipo === 'comentario' ? it.texto : '', presenteImg: it.giftImg || null, qtd: it.qtd || 1, tamanho: it.tamanho || '', resposta: txt, audio });
+  } catch (e) { console.log('Erro na fala:', e.message); }
+  sessao.ocupado = false;
+  processa();
+}
+// resmunga sozinho quando o chat fica quieto (frases prontas: não gasta IA)
+setInterval(() => {
+  if (!MONOLOGO_SEG || !io.engine.clientsCount) return;
+  if (![...io.sockets.sockets.values()].some(x => x.data.iniciou)) return;
+  if (sessao.ocupado || sessao.fila.length || sessao.pendentes) return;
+  if (Date.now() - sessao.ultimaFala < MONOLOGO_SEG * 1000) return;
+  sessao.ultimaFala = Date.now();
+  enfileira({ tipo: 'monologo', nome: '', texto: '' });
+}, 5000);
+// se a tela não avisar que tocou, destrava depois de 45 s
+setInterval(() => { if (sessao.pendentes > 0 && Date.now() - (sessao.ultimoTocou || sessao.ultimaFala) > 45000) { sessao.pendentes = 0; processa(); } }, 10000);
+
+// ---------------- filtros do chat
+function comentarioOk(nome, texto) {
+  if (!texto || texto.length < 2) return false;
+  if (/https?:|www\./i.test(texto)) return false;
+  if (!/[a-zà-ú0-9]/i.test(texto)) return false; // só emoji
+  const limpo = texto.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').replace(/(.)\1+/g, '$1').trim();
+  const agora = Date.now();
+  const minhas = (sessao.vistos.get(nome) || []).filter(x => agora - x.t < 180000);
+  if (minhas.some(x => x.f === limpo)) return false; // a mesma pessoa repetindo a mesma coisa
+  minhas.push({ f: limpo, t: agora }); sessao.vistos.set(nome, minhas.slice(-20)); if (sessao.vistos.size > 2000) sessao.vistos.clear();
+  return true;
+}
+function foto(u) {
+  const url = u?.profilePicture?.url?.[0] || u?.profilePicture?.urls?.[0] || u?.avatarThumb?.urlList?.[0] || u?.avatarThumb?.url?.[0] || u?.avatarMedium?.urlList?.[0] || u?.avatarLarge?.urlList?.[0] || u?.profilePictureUrl || '';
+  return url ? '/foto?u=' + encodeURIComponent(url) : '';
+}
+function nomeDe(d) { const u = d.user || {}; return u.nickname || u.displayId || u.uniqueId || d.nickname || d.uniqueId || ''; }
+const vistosTT = new Map();
+function repetido(d, tipo) {
+  const u = d.user?.userId || d.user?.uniqueId || '';
+  const id = d.common?.msgId && String(d.common.msgId) !== '0' ? tipo + ':' + d.common.msgId : null;
+  const chave2 = tipo === 'gift' ? 'gift:' + u + ':' + (d.giftId || '') + ':' + (d.groupId || d.logId || '') + ':' + (d.repeatCount || 1) : null;
+  const agora = Date.now();
+  if ((id && vistosTT.has(id)) || (chave2 && d.groupId && String(d.groupId) !== '0' && vistosTT.has(chave2))) return true;
+  if (id) vistosTT.set(id, agora); if (chave2) vistosTT.set(chave2, agora);
+  if (vistosTT.size > 2000) for (const [k, t] of vistosTT) if (agora - t > 120e3) vistosTT.delete(k);
+  return false;
+}
+
+// ---------------- TikTok
+let live = null, liveUser = '', ultimoEvento = Date.now(), reconTimer = null, conexGen = 0, retryTimer = null, conectandoUser = '';
+function reconectar(motivo, espera = 15000) {
+  if (reconTimer) return;
+  const u = liveUser; if (!u) return;
+  console.log('Reconectando na live (' + motivo + ') em', espera / 1000, 's');
+  io.emit('status', { texto: 'Procurando a live de novo…' });
+  reconTimer = setTimeout(() => { reconTimer = null; conexGen++; conectandoUser = ''; try { live?.disconnect(); } catch { } live = null; liveUser = ''; ultimoEvento = Date.now(); conectar(u); }, espera);
+}
+setInterval(() => { if (live && liveUser && !conectandoUser && !reconTimer && io.engine.clientsCount && Date.now() - ultimoEvento > 180e3) reconectar('3 min sem sinal da live', 1000); }, 30000);
+async function conectar(usuario) {
+  if (!usuario) return;
+  if (live && liveUser === usuario && Date.now() - ultimoEvento < 90e3) return;
+  if (conectandoUser === usuario) return;
+  clearTimeout(retryTimer); retryTimer = null;
+  const gen = ++conexGen;
+  try { live?.disconnect(); } catch { }
+  liveUser = usuario; conectandoUser = usuario;
+  const opts = { processInitialData: false };
+  if (EULER_API_KEY) opts.signApiKey = EULER_API_KEY;
+  live = new TikTokLiveConnection(usuario, opts);
+  const esta = live;
+  live.on(WebcastEvent.CHAT, (d) => {
+    if (live !== esta || repetido(d, 'chat')) return;
+    const nome = nomeDe(d), texto = String(d.content ?? d.comment ?? '').trim();
+    console.log('Comentário:', nome, '→', texto);
+    if (!comentarioOk(nome, texto)) return;
+    if (sessao.fila.filter(i => i.nome === nome && i.tipo === 'comentario').length >= 2) return;
+    enfileira({ tipo: 'comentario', nome, arroba: d.user?.uniqueId || '', foto: foto(d.user), texto: texto.slice(0, 150) });
+  });
+  live.on(WebcastEvent.GIFT, (d) => {
+    if (live !== esta) return;
+    const tipoP = d.giftType ?? d.giftDetails?.giftType ?? d.gift?.type;
+    if (tipoP === 1 && !d.repeatEnd) return; // sequência ainda em andamento
+    if (repetido(d, 'gift')) return;
+    const nome = nomeDe(d);
+    const giftName = d.giftDetails?.giftName || d.gift?.name || d.extendedGiftInfo?.name || 'agrado';
+    const gImg = d.giftDetails?.giftImage?.url?.[0] || d.giftDetails?.giftImage?.urlList?.[0] || d.gift?.image?.url_list?.[0] || d.gift?.image?.urlList?.[0] || d.giftPictureUrl || '';
+    const qtd = Math.max(1, Number(d.repeatCount || d.comboCount || 1));
+    const moedas = Number(d.gift?.diamondCount || d.giftDetails?.diamondCount || d.extendedGiftInfo?.diamond_count || 0);
+    const valor = (moedas || 1) * qtd;
+    const tamanho = valor >= 500 ? 'enorme' : valor >= 30 ? 'grande' : valor >= 10 ? 'medio' : 'pequeno';
+    console.log('Presente:', nome, '→', giftName, 'x' + qtd, '| valor', valor);
+    // presentes soltos da mesma pessoa em poucos segundos viram um agradecimento só
+    const ja = sessao.fila.find(i => i.tipo === 'presente' && i.nome === nome);
+    if (ja) { ja.qtd += qtd; ja.valor += valor; return; }
+    enfileira({ tipo: 'presente', nome, arroba: d.user?.uniqueId || '', foto: foto(d.user), giftImg: gImg ? '/foto?u=' + encodeURIComponent(gImg) : null, qtd, valor, tamanho });
+  });
+  live.on(WebcastEvent.MEMBER, (d) => {
+    if (live !== esta) return;
+    if (Date.now() - sessao.ultimaChegada < 90000 || sessao.fila.length || sessao.pendentes) return;
+    const nome = nomeDe(d); if (!nome) return;
+    sessao.ultimaChegada = Date.now();
+    enfileira({ tipo: 'chegada', nome, foto: foto(d.user), texto: '' });
+  });
+  const sinal = () => { ultimoEvento = Date.now(); };
+  for (const ev of [WebcastEvent.CHAT, WebcastEvent.GIFT, WebcastEvent.MEMBER, WebcastEvent.LIKE, WebcastEvent.ROOM_USER, WebcastEvent.FOLLOW, WebcastEvent.SOCIAL]) if (ev) live.on(ev, sinal);
+  live.on(WebcastEvent.STREAM_END, () => { if (live !== esta) return; console.log('A live terminou'); reconectar('a live terminou', 20000); });
+  live.on(ControlEvent.DISCONNECTED, () => { if (live !== esta) return; console.log('Desconectado da live'); reconectar('conexão caiu', 20000); });
+  try {
+    const st = await Promise.race([live.connect(), new Promise((_, rej) => setTimeout(() => rej(new Error('demorou demais para conectar (40 s)')), 40000))]);
+    conectandoUser = '';
+    if (gen !== conexGen) { try { esta.disconnect(); } catch { } return; }
+    io.emit('status', { texto: `Conectado na live de @${usuario}`, ok: true });
+    ultimoEvento = Date.now();
+    console.log('Conectado na live', usuario, st?.roomId);
+  } catch (e) {
+    conectandoUser = '';
+    try { esta.disconnect(); } catch { }
+    if (gen !== conexGen) return;
+    console.log('Erro ao conectar:', e.message);
+    sessao.ultimoErro = new Date().toISOString().slice(11, 19) + ' ' + e.message;
+    io.emit('status', { texto: `Não consegui conectar em @${usuario} (a live está aberta?). Tentando de novo em 30 s…` });
+    live = null; const u = usuario; liveUser = '';
+    retryTimer = setTimeout(() => { retryTimer = null; conectar(u); }, 30000);
+  }
+}
+
+// ---------------- telas do jogo
+// só UMA tela fala em voz alta (a do OBS/LIVE Studio); as outras ficam mudas, para não sair eco na live
+let telaVoz = null;
+function defineVoz(id) { telaVoz = id; for (const [sid, so] of io.sockets.sockets) so.emit('papel', { voz: sid === telaVoz }); }
+const TESTES = [['maria_lu', 'seu Luga, tá tudo bem?'], ['joaozinho77', 'posso ir pra academia seu Luga?'], ['bia.santos', 'boa noite seu Luga'], ['rafa_gamer', 'seu Luga me empresta 10 reais'], ['ana_paula', 'qual seu time seu Luga?'], ['carlos.ff', 'o senhor é bonito seu Luga']];
+let testeK = 0;
+io.on('connection', (s) => {
+  s.on('disconnect', () => {
+    if (telaVoz !== s.id) return;
+    const outra = [...io.sockets.sockets.values()].find(x => x.id !== s.id && x.data.iniciou && !x.data.teste) || [...io.sockets.sockets.values()].find(x => x.id !== s.id && x.data.iniciou);
+    defineVoz(outra ? outra.id : null);
+  });
+  s.on('iniciar', ({ usuario, voz, teste } = {}) => {
+    s.data.iniciou = true; s.data.teste = !!teste;
+    const atual = telaVoz && io.sockets.sockets.get(telaVoz);
+    if (!teste || !atual || atual.data.teste) defineVoz(s.id); else s.emit('papel', { voz: false });
+    if (voz) sessao.voz = String(voz).trim();
+    s.emit('status', { texto: `Voz: ${sessao.voz && FISH_API_KEY ? 'Fish Audio' : 'Microsoft (grátis)'} · Respostas: ${OPENAI_API_KEY ? 'IA' : 'frases prontas'}`, ok: true });
+    sessao.pendentes = 0; sessao.ultimaFala = Date.now();
+    if (!teste && usuario) conectar(String(usuario).replace(/^@/, '').trim());
+  });
+  // botões do modo teste (só funcionam sem live conectada, para não aparecer na live)
+  s.on('testeComentario', (txt) => {
+    if (!s.data.teste || (live && Date.now() - ultimoEvento < 90e3)) return;
+    const [n, t] = TESTES[testeK++ % TESTES.length];
+    enfileira({ tipo: 'comentario', nome: n, foto: '', texto: String(txt || t).slice(0, 150) });
+  });
+  s.on('testePresente', (qtd) => {
+    if (!s.data.teste || (live && Date.now() - ultimoEvento < 90e3)) return;
+    const q = Math.max(1, Math.min(99, Number(qtd) || 1));
+    enfileira({ tipo: 'presente', nome: 'teste_' + Math.floor(Math.random() * 900 + 100), foto: '', giftImg: null, qtd: q, valor: q, tamanho: q >= 30 ? 'grande' : 'pequeno' });
+  });
+  s.on('log', (t) => console.log('Tela do jogo:', String(t).slice(0, 200)));
+  s.on('tocou', () => {
+    if (telaVoz && s.id !== telaVoz) return;
+    sessao.pendentes = Math.max(0, sessao.pendentes - 1); sessao.ultimoTocou = Date.now(); processa();
+  });
+});
+
+http.listen(PORT, () => console.log('Luga no ar na porta', PORT));

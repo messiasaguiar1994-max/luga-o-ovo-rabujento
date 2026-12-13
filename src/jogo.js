@@ -1,0 +1,264 @@
+// Luga, o ovo rabugento: anda resmungando por uma cidade arborizada e responde o chat da live.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { montaTrecho, montaCeu, montaPassaros, TRECHO, CALCADA_X } from './cidade.js';
+
+// ---------------- configuração (link > o que ficou salvo)
+const qs = new URLSearchParams(location.search);
+let salvo = {}; try { salvo = JSON.parse(localStorage.getItem('luga') || '{}'); } catch { }
+const CFG = { usuario: (qs.get('user') || salvo.usuario || '').replace(/^@/, ''), voz: qs.get('voz') || salvo.voz || '', auto: qs.get('auto') === '1' };
+const GANHO = Math.max(.2, Math.min(5, parseFloat(qs.get('volume') || '2.2')));
+
+// ---------------- tela vertical 9:16
+const palco = document.getElementById('palco');
+let SW = 0, SH = 0;
+function medePalco() {
+  SH = innerHeight; SW = Math.round(SH * 9 / 16);
+  if (SW > innerWidth) { SW = innerWidth; SH = Math.round(SW * 16 / 9); }
+  palco.style.width = SW + 'px'; palco.style.height = SH + 'px'; palco.style.setProperty('--u', (SW / 100) + 'px');
+}
+medePalco();
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(SW, SH);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+document.getElementById('cena').appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0xdff0ff, 45, 120);
+const camera = new THREE.PerspectiveCamera(50, 9 / 16, .1, 500);
+addEventListener('resize', () => { medePalco(); renderer.setSize(SW, SH); bw = 0; });
+
+scene.add(new THREE.HemisphereLight(0xeaf6ff, 0x6c8a4f, 1.6));
+const sol = new THREE.DirectionalLight(0xfff1d6, 2.4);
+sol.castShadow = true; sol.shadow.mapSize.set(1024, 1024);
+Object.assign(sol.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 1, far: 40 }); sol.shadow.bias = -.0005;
+scene.add(sol, sol.target);
+{ const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), .04).texture; scene.environmentIntensity = .35; pm.dispose(); }
+const ceu = montaCeu(scene);
+const passaros = montaPassaros(scene);
+
+// ---------------- rua infinita: trechos na frente são criados, os de trás são apagados
+const trechos = new Map();
+function atualizaRua(z) {
+  const atual = Math.floor(z / TRECHO);
+  for (let i = atual - 2; i <= atual + 5; i++) if (!trechos.has(i)) { const g = montaTrecho(i); trechos.set(i, g); scene.add(g); }
+  for (const [i, g] of trechos) if (i < atual - 2 || i > atual + 6) { scene.remove(g); g.traverse(o => o.geometry && o.geometry.dispose()); trechos.delete(i); }
+}
+
+// ---------------- o Luga
+const ESCALA = 1.9;
+const luga = { obj: null, mixer: null, acoes: {}, atual: null, z: 0, modo: 'andar', ate: 0, falando: false, prox: 20 };
+function toca(nome, fade = .35) {
+  const a = luga.acoes[nome]; if (!a || a === luga.atual) return;
+  a.reset(); a.setEffectiveWeight(1); a.fadeIn(fade); a.play();
+  if (luga.atual) luga.atual.fadeOut(fade);
+  luga.atual = a;
+}
+new GLTFLoader().load('models/luga.glb', (g) => {
+  luga.obj = g.scene; luga.obj.scale.setScalar(ESCALA);
+  luga.obj.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
+  scene.add(luga.obj);
+  luga.mixer = new THREE.AnimationMixer(luga.obj);
+  for (const c of g.animations) {
+    const a = luga.mixer.clipAction(c);
+    if (c.name === 'feliz') { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
+    luga.acoes[c.name] = a;
+  }
+  toca('andar', 0);
+  document.getElementById('carregando').style.display = 'none';
+}, undefined, (e) => { document.getElementById('carregando').textContent = 'Não consegui carregar o Luga.'; relata('modelo: ' + e.message); });
+
+// ---------------- câmera: segue o Luga e troca de ângulo de vez em quando
+const ANGULOS = [
+  { dx: -2.0, dy: 1.7, dz: 6.6, ly: 1.15 },   // de frente, um pouco do lado da rua
+  { dx: -4.6, dy: 2.0, dz: 3.4, ly: 1.15 },   // de lado (da rua), mostrando as casas atrás
+  { dx: -1.1, dy: .8, dz: 5.2, ly: 1.35 },    // baixinho, de frente
+  { dx: -3.0, dy: 3.6, dz: 7.6, ly: 1.0 },    // mais alto, mostrando a rua
+];
+const FALA_CAM = { dx: -1.4, dy: 1.5, dz: 4.2, ly: 1.3 };
+let angulo = 0, trocaAngulo = 10;
+const camPos = new THREE.Vector3(), camAlvo = new THREE.Vector3(), tmp = new THREE.Vector3();
+let camIni = false;
+function atualizaCamera(dt, t) {
+  if (t > trocaAngulo) { angulo = (angulo + 1 + Math.floor(Math.random() * (ANGULOS.length - 1))) % ANGULOS.length; trocaAngulo = t + 9 + Math.random() * 6; }
+  const a = luga.falando || luga.modo === 'feliz' ? FALA_CAM : ANGULOS[angulo];
+  const balanço = Math.sin(t * .23) * .35;
+  tmp.set(CALCADA_X + a.dx + balanço, a.dy, luga.z + a.dz);
+  if (!camIni) { camPos.copy(tmp); camIni = true; }
+  camPos.lerp(tmp, 1 - Math.exp(-dt * (luga.falando ? 2.2 : 1.1)));
+  camAlvo.set(CALCADA_X, a.ly, luga.z + .3);
+  camera.position.copy(camPos); camera.lookAt(camAlvo);
+}
+
+// ---------------- comportamento: anda, para de vez em quando, fala, comemora
+function atualizaLuga(dt, t) {
+  if (!luga.obj) return;
+  luga.mixer.update(dt);
+  if (luga.modo === 'andar' && !luga.falando) {
+    luga.z += dt * .78;
+    if (t > luga.prox) { luga.modo = Math.random() < .5 ? 'parado' : 'bravo'; luga.ate = t + 3.5 + Math.random() * 2; toca(luga.modo); }
+  } else if ((luga.modo === 'parado' || luga.modo === 'bravo') && !luga.falando && t > luga.ate) {
+    luga.modo = 'andar'; luga.prox = t + 18 + Math.random() * 18; toca('andar');
+  } else if (luga.modo === 'fechaCara' && t > luga.ate) {
+    luga.modo = 'andar'; luga.prox = t + 15 + Math.random() * 15; toca('andar');
+  }
+  luga.obj.position.set(CALCADA_X, .14, luga.z);
+  // vira um pouco para a câmera quando fala
+  const alvoRot = luga.falando || luga.modo === 'feliz' ? -.35 : 0;
+  luga.obj.rotation.y += (alvoRot - luga.obj.rotation.y) * Math.min(1, dt * 4);
+  sol.position.set(CALCADA_X - 6, 14, luga.z + 4); sol.target.position.set(CALCADA_X, 0, luga.z);
+}
+
+// ---------------- balão com foto, @ e comentário
+const balao = document.getElementById('balao'), bFoto = document.getElementById('b-foto'), bNome = document.getElementById('b-nome'), bPerg = document.getElementById('b-perg');
+let bw = 0, bh = 0;
+function mostraBalao(f) {
+  const presente = f.tipo === 'presente';
+  if (!(f.tipo === 'comentario' || presente || f.tipo === 'chegada')) { escondeBalao(); return; }
+  balao.className = presente ? 'vip' : '';
+  bFoto.style.display = f.foto ? '' : 'none'; if (f.foto) bFoto.src = f.foto;
+  bNome.textContent = f.arroba ? '@' + f.arroba : (f.nome || '');
+  bPerg.textContent = '';
+  if (presente) {
+    if (f.presenteImg) { const im = document.createElement('img'); im.className = 'presente-img'; im.src = f.presenteImg; bPerg.appendChild(im); }
+    if (f.qtd > 1) { const q = document.createElement('span'); q.className = 'presente-qtd'; q.textContent = 'x' + f.qtd; bPerg.appendChild(q); }
+    if (!f.presenteImg && f.qtd <= 1) bPerg.textContent = '🎉';
+  } else bPerg.textContent = f.pergunta || '';
+  balao.style.display = 'block'; balao.classList.add('entra'); bw = 0;
+}
+function escondeBalao() { balao.style.display = 'none'; }
+const v3 = new THREE.Vector3();
+function posicionaBalao() {
+  if (!luga.obj || balao.style.display === 'none') return;
+  v3.set(CALCADA_X, 2.05, luga.z).project(camera);
+  if (!bw) { bw = balao.offsetWidth; bh = balao.offsetHeight; }
+  let x = (v3.x * .5 + .5) * SW, y = (-v3.y * .5 + .5) * SH - 16;
+  x = Math.max(bw / 2 + 8, Math.min(SW - bw / 2 - 8, x));
+  y = Math.max(bh + SH * .04, Math.min(SH * .55, y));
+  balao.style.transform = `translate(${Math.round(x - bw / 2)}px, ${Math.round(y - bh)}px)`;
+}
+// confete na comemoração
+function confete() {
+  const cores = ['#ff5d8f', '#ffd23f', '#5ad1ff', '#7be04a', '#c77dff', '#ff8c42'];
+  for (let k = 0; k < 40; k++) {
+    const c = document.createElement('div'); c.className = 'confete';
+    c.style.left = (10 + Math.random() * 80) + '%'; c.style.top = (8 + Math.random() * 20) + '%';
+    c.style.background = cores[k % cores.length];
+    c.style.setProperty('--dx', ((Math.random() - .5) * 30) + 'vh'); c.style.setProperty('--r', (Math.random() * 720 - 360) + 'deg');
+    c.style.animationDelay = (Math.random() * .5) + 's';
+    palco.appendChild(c); setTimeout(() => c.remove(), 2800);
+  }
+}
+
+// ---------------- som
+const audioEl = new Audio(); audioEl.crossOrigin = 'anonymous';
+let actx = null, amplificado = false, somDaFala = true;
+async function amplifica() {
+  if (amplificado) return;
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state !== 'running') { try { await Promise.race([actx.resume(), new Promise(r => setTimeout(r, 300))]); } catch { } }
+    if (actx.state !== 'running') return;
+    amplificado = true;
+    const src = actx.createMediaElementSource(audioEl);
+    const g = actx.createGain(); g.gain.value = GANHO;
+    const comp = actx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 6; comp.attack.value = .003; comp.release.value = .2;
+    src.connect(g); g.connect(comp); comp.connect(actx.destination);
+  } catch (e) { relata('amplificador: ' + e.message); }
+}
+async function tocarAudio(texto, url) {
+  let dur = Math.max(2.5, texto.length / 14);
+  let tocou = false, fim; const acabou = new Promise(r => fim = r);
+  if (url && somDaFala) {
+    try {
+      audioEl.src = url; await amplifica(); await audioEl.play(); tocou = true;
+      audioEl.onended = () => fim(); audioEl.onerror = () => fim();
+      await new Promise(r => { if (isFinite(audioEl.duration)) r(); else audioEl.onloadedmetadata = r; setTimeout(r, 800); });
+      if (isFinite(audioEl.duration)) dur = audioEl.duration;
+    } catch (e) { relata('áudio não tocou: ' + (e && e.name) + ' (clique na tela uma vez)'); }
+  }
+  if (!tocou && !url && somDaFala && 'speechSynthesis' in window) {
+    const u = new SpeechSynthesisUtterance(texto); u.lang = 'pt-BR'; u.pitch = .7; u.onend = () => fim(); u.onerror = () => fim(); speechSynthesis.speak(u); tocou = true;
+  }
+  if (!tocou) setTimeout(() => fim(), dur * 1000);
+  await Promise.race([acabou, new Promise(r => setTimeout(r, (dur + 6) * 1000))]);
+}
+
+// ---------------- fila de falas (o servidor manda; esta tela toca e avisa quando terminou)
+const fila = []; let tocando = false; const vistas = new Set();
+function recebeFala(f) { if (vistas.has(f.id)) return; vistas.add(f.id); if (vistas.size > 300) vistas.clear(); if (f.tipo === 'presente') { const i = fila.findIndex(x => x.tipo !== 'presente'); if (i >= 0) fila.splice(i, 0, f); else fila.push(f); } else fila.push(f); proxima(); }
+async function proxima() {
+  if (tocando || !fila.length || !luga.obj) { if (!luga.obj && fila.length) setTimeout(proxima, 500); return; }
+  tocando = true;
+  const f = fila.shift();
+  const presente = f.tipo === 'presente';
+  mostraBalao(f);
+  if (presente) {
+    // muda o semblante: pulinho de alegria, confete e dança enquanto fala
+    luga.modo = 'feliz'; luga.falando = true; toca('feliz', .2); confete();
+    setTimeout(() => { if (luga.modo === 'feliz') toca('dancar', .3); }, 1100);
+    await new Promise(r => setTimeout(r, 700));
+    await Promise.all([tocarAudio(f.resposta, f.audio), new Promise(r => setTimeout(r, 5000))]);
+    if (f.tamanho === 'grande' || f.tamanho === 'enorme') { confete(); await new Promise(r => setTimeout(r, 1500)); }
+    // e na mesma hora já fecha a cara e volta a andar
+    luga.falando = false; luga.modo = 'fechaCara'; luga.ate = tTot + 1.6; toca('bravo', .25);
+  } else {
+    luga.falando = true; toca(f.tipo === 'monologo' ? (Math.random() < .5 ? 'falar' : 'bravo') : 'falar', .3);
+    await Promise.all([tocarAudio(f.resposta, f.audio), new Promise(r => setTimeout(r, Math.max(2500, (f.pergunta || '').length * 70)))]);
+    luga.falando = false; luga.modo = 'andar'; luga.prox = tTot + 12 + Math.random() * 14; toca('andar', .4);
+  }
+  balao.classList.remove('entra'); balao.classList.add('sai');
+  setTimeout(() => { balao.classList.remove('sai'); if (!tocando) escondeBalao(); }, 300);
+  if (f.onDone) f.onDone();
+  await new Promise(r => setTimeout(r, 450));
+  tocando = false; proxima();
+}
+
+// ---------------- conexão com o servidor
+const statusEl = document.getElementById('status');
+function status(t, ok) { statusEl.textContent = t; statusEl.className = ok ? 'ok' : ''; statusEl.style.opacity = 1; clearTimeout(status.tm); status.tm = setTimeout(() => statusEl.style.opacity = 0, 9000); }
+let sock = null;
+function relata(t) { console.warn(t); try { sock && sock.emit('log', t); } catch { } }
+function iniciar(teste) {
+  const usuario = document.getElementById('in-user').value.trim().replace(/^@/, '');
+  const voz = document.getElementById('in-voz').value.trim();
+  if (!teste && !usuario) { document.getElementById('in-user').focus(); return; }
+  try { localStorage.setItem('luga', JSON.stringify({ usuario, voz })); } catch { }
+  document.getElementById('inicio').style.display = 'none';
+  amplifica();
+  if (!window.io) { status('Sem servidor: abrindo só o cenário'); return; }
+  sock = window.io();
+  sock.on('connect', () => sock.emit('iniciar', { usuario, voz, teste }));
+  sock.on('status', (s) => status(s.texto, s.ok));
+  sock.on('papel', (p) => { somDaFala = !!p.voz; });
+  sock.on('fala', (f) => { f.onDone = () => sock.emit('tocou', f.id); recebeFala(f); });
+  if (teste) {
+    const b = document.getElementById('testes'); b.style.display = 'flex';
+    b.querySelector('[data-t=c]').onclick = () => sock.emit('testeComentario');
+    b.querySelector('[data-t=p]').onclick = () => sock.emit('testePresente', 1);
+    b.querySelector('[data-t=g]').onclick = () => sock.emit('testePresente', 50);
+  }
+}
+document.getElementById('in-user').value = CFG.usuario;
+document.getElementById('in-voz').value = CFG.voz;
+document.getElementById('btn-live').onclick = () => iniciar(false);
+document.getElementById('btn-teste').onclick = () => iniciar(true);
+addEventListener('pointerdown', () => { amplifica(); if (actx && actx.state !== 'running') actx.resume().catch(() => { }); });
+if (CFG.auto && CFG.usuario) iniciar(false);
+
+// ---------------- laço principal
+let tAnt = performance.now(), tTot = 0;
+renderer.setAnimationLoop(() => {
+  const agora = performance.now(), dt = Math.min(.05, (agora - tAnt) / 1000); tAnt = agora; tTot += dt; const t = tTot;
+  atualizaLuga(dt, t);
+  atualizaRua(luga.z);
+  atualizaCamera(dt, t);
+  ceu.ceu.position.set(camera.position.x, 0, camera.position.z);
+  ceu.nuvens.position.z = luga.z * .6; ceu.nuvens.position.x = Math.sin(t * .01) * 10;
+  passaros.atualiza(t, luga.z);
+  renderer.render(scene, camera);
+  posicionaBalao();
+});
