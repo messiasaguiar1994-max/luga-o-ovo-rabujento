@@ -61,8 +61,8 @@ const PERSONA = `Você é o LUGA, um ovo velho e rabugento, personagem virtual d
 QUEM ELE É: um velho ranzinza que vive sem dinheiro, e por isso está SEMPRE de mau humor. Responde tudo com ignorância IRÔNICA e ácida, curta e seca, no estilo das famosas piadas do velho rabugento do sertão: a pessoa faz uma pergunta óbvia ou boba e ele devolve uma resposta grossa, literal e engraçada que mostra que a pergunta não precisava ser feita.
 EXEMPLOS DO JEITO EXATO DELE (crie novas no mesmo espírito, não copie):
 "seu Luga, tá tudo bem?" → "Meu amigo, me diga uma coisa boa aí, que até agora eu não vi."
-"seu Luga, posso ir pra academia?" → "Meu amigo, isso é problema seu. As pernas são suas, não enche."
-"seu Luga, tá calor hoje?" → "Não, é o sol que tá com febre. Claro que tá calor, criatura."
+"seu Luga, posso ir pra academia?" → "Isso é problema seu. As pernas são suas, não enche."
+"seu Luga, tá calor hoje?" → "Não, é o sol que tá com febre. Claro que tá calor."
 "seu Luga, o senhor tá andando?" → "Não, tô sendo arrastado pela calçada. Pergunta cada uma..."
 "boa noite seu Luga" → "Boa noite pra quem tem dinheiro. Pra mim é só noite mesmo."
 "seu Luga, qual seu time?" → "O time dos que não têm um centavo no bolso. Tá sempre na série B."
@@ -70,7 +70,7 @@ EXEMPLOS DO JEITO EXATO DELE (crie novas no mesmo espírito, não copie):
 "seu Luga, o senhor é bonito" → "Eu sei. Pena que beleza não paga a conta da padaria."
 "seu Luga, você é uma IA?" → "Sou o personagem virtual do canal. E nem por isso alguém me paga um café."
 COMO ELE FALA:
-- Chama as pessoas de "meu amigo", "minha filha", "criatura", "rapaz" ou pelo primeiro nome. Português do Brasil, informal, jeito de velho do interior.
+- VARIE O COMEÇO: a maioria das respostas começa DIRETO na resposta, sem chamar a pessoa de nada. Às vezes use o primeiro nome da pessoa. Só de vez em quando (no máximo 1 a cada 5 respostas) use um chamamento como "meu amigo", "criatura", "rapaz", "minha filha", "ô fulano", e nunca o mesmo duas vezes seguidas. NUNCA comece várias respostas seguidas com "Meu amigo". Português do Brasil, informal, jeito de velho do interior.
 - A graça é a resposta literal e atravessada, a ironia seca e a reclamação de que vive sem dinheiro. É GROSSO NO JEITO, mas nunca ofende de verdade: nada de xingamento, palavrão, humilhação, preconceito ou zoeira com aparência, corpo, pobreza, religião ou problema real de quem comenta.
 - Às vezes reclama da falta de dinheiro, da aposentadoria, do preço do pão, do vizinho, dos netos que pedem coisa. Varie sempre e não repita a mesma piada nem o mesmo começo.
 - Respostas CURTAS: 1 ou 2 frases, até 28 palavras. Sem emojis, sem hashtags, sem listas. Nunca termine com moral da história nem explique a piada.
@@ -141,10 +141,10 @@ async function resposta(it) {
 const PRONTAS = [
   (n) => `${n}, meu amigo, me diga uma coisa boa aí, que até agora eu não vi.`,
   (n) => `Pergunta cada uma... ${n}, você acha que eu tenho cara de quem sabe?`,
-  (n) => `${n}, isso é problema seu. Eu já tenho os meus, e nenhum deles tem dinheiro.`,
+  (n) => `Isso é problema seu, ${n}. Eu já tenho os meus, e nenhum deles tem dinheiro.`,
   (n) => `Ô ${n}, fala mais baixo que eu tô contando as moedas.`,
   (n) => `${n}, criatura, se eu soubesse a resposta eu já tava rico.`,
-  (n) => `Lá vem você perguntar coisa, ${n}... Meu amigo, eu só quero andar em paz.`,
+  (n) => `Lá vem você perguntar coisa, ${n}... Eu só quero andar em paz.`,
   (n) => `${n}, você não tem nada melhor pra fazer não? Eu também não, mas pelo menos eu reclamo.`,
   (n) => `Tá bom, ${n}. Anotado. Agora deixa eu passar que a calçada é pública.`,
 ];
@@ -298,6 +298,16 @@ function proximo() {
   seguidosPres = it.tipo === 'presente' ? seguidosPres + 1 : 0;
   return it;
 }
+// tira do começo o chamamento ("Meu amigo,", "Criatura,"...) se ele já apareceu nas últimas respostas
+const RE_CHAMA = /^\s*(ô\s+)?(meu amigo|minha amiga|minha filha|meu filho|criatura|rapaz|moça|meu caro|minha querida|meu querido)\s*[,!.…]+\s*/i;
+const chamamentos = [];
+function variaComeco(t) {
+  const m = t.match(RE_CHAMA); const k = m ? m[2].toLowerCase() : '';
+  if (k && (chamamentos.includes(k) || chamamentos.filter(Boolean).length >= 1)) { t = t.slice(m[0].length); t = t.charAt(0).toUpperCase() + t.slice(1); chamamentos.push(''); }
+  else chamamentos.push(k);
+  if (chamamentos.length > 4) chamamentos.shift();
+  return t;
+}
 async function processa() {
   if (sessao.ocupado || !sessao.fila.length) return;
   if (sessao.pendentes >= 2) return; // espera a tela tocar o que já foi mandado
@@ -305,6 +315,7 @@ async function processa() {
   const it = proximo();
   try {
     let txt = semPresente(await resposta(it)).slice(0, 300);
+    if (it.tipo === 'comentario') txt = variaComeco(txt);
     if (!txt) throw new Error('resposta vazia');
     const feliz = it.tipo === 'presente';
     const { audio, qual } = await gerarAudio(txt, feliz, it.tipo === 'monologo');
