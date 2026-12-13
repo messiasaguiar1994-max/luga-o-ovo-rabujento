@@ -131,49 +131,38 @@ function mexeQueixo(dt, t) {
   luga.queixo.quaternion.multiply(qDelta);
 }
 
-// ---------------- pessoas andando na calçada do outro lado da rua
-const ROUPAS = [0xd63a2f, 0x7f9a3a, 0x9c6b3e, 0xa8a8a8, 0x6aa0e0, 0xb03060, 0xe0b040, 0x3a3a3a, 0x3fa39b, 0xe8dcc0, 0xb070c0, 0xe07a2a];
-const PELES = [[1, 1, 1], [1.25, 1.18, 1.1], [1.55, 1.42, 1.3], [1.8, 1.62, 1.45], [.85, .85, .85]];
-function recolorTex(img, roupa, pele) {
-  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
-  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0);
-  const d = g.getImageData(0, 0, c.width, c.height), p = d.data;
-  const rc = new THREE.Color(roupa); const R = rc.r * 255, G = rc.g * 255, B = rc.b * 255;
-  let soma = 0, cont = 0;
-  for (let i = 0; i < p.length; i += 16) { const r = p[i], gg = p[i + 1], b = p[i + 2]; if (b > r + 12 && b > gg) { soma += (r + gg + b) / 3; cont++; } }
-  const media = cont ? soma / cont : 60;
-  for (let i = 0; i < p.length; i += 4) {
-    const r = p[i], gg = p[i + 1], b = p[i + 2];
-    if (b > r + 12 && b > gg) { const L = Math.min(1.6, (r + gg + b) / 3 / media) * 1.15; p[i] = Math.min(255, R * L); p[i + 1] = Math.min(255, G * L); p[i + 2] = Math.min(255, B * L); }
-    else if (r > b + 18 && r >= gg) { p[i] = Math.min(255, r * pele[0]); p[i + 1] = Math.min(255, gg * pele[1]); p[i + 2] = Math.min(255, b * pele[2]); }
-  }
-  g.putImageData(d, 0, 0);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; return t;
-}
+// ---------------- pessoas andando pela cidade (o pessoal do bairro, sem nenhum personagem conhecido)
+const TURMA_RIGS = ['rig_CharRoot', 'rig_CharRoot003', 'rig_CharRoot004', 'rig_CharRoot001', 'rig_CharRoot006', 'rig_CharRoot002', 'rig_CharRoot007', 'rig_CharRoot005'];
+const TURMA_ALT = [1.68, 1.78, 1.8, 1.7, 1.25, 1.82, 1.72, 1.66];
 const pedestres = [];
-const N_PEDESTRES = 7;
-new GLTFLoader().load('models/npc.glb', (g) => {
-  const base = g.scene; base.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(base, true), h0 = box.max.y - box.min.y;
-  let armScale = 1; base.traverse(o => { if (o.name === 'Armature') armScale = o.scale.x; });
-  const clip = g.animations[0]; let passo = 1.5;
-  // tira o deslocamento da animação (quem move a pessoa é o jogo) e mede a velocidade certa dos passos
-  for (const tr of clip.tracks) if (/Hips\.position$/.test(tr.name)) { const v = tr.values, n = v.length; passo = Math.abs(v[n - 2] - v[1]) * armScale / h0 / clip.duration; for (let k = 0; k < n; k += 3) { v[k] = v[0]; v[k + 1] = v[1]; } }
-  let srcMat = null; base.traverse(o => { if (o.isMesh) srcMat = o.material; });
-  for (let k = 0; k < N_PEDESTRES; k++) {
-    const m = cloneSkinned(base);
-    const altura = 1.6 + Math.random() * .3, sc = altura / h0;
-    const mat = srcMat.clone(); if (srcMat.map) mat.map = recolorTex(srcMat.map.image, ROUPAS[(k * 5) % ROUPAS.length], PELES[k % PELES.length]); mat.metalness = 0; mat.roughness = .9; mat.transparent = true;
-    m.traverse(o => { if (o.isMesh) { o.material = mat; o.frustumCulled = false; o.castShadow = false; } });
-    m.scale.setScalar(sc); m.position.y = -box.min.y * sc;
-    const holder = new THREE.Group(); holder.add(m); scene.add(holder);
-    const mixer = new THREE.AnimationMixer(m); const a = mixer.clipAction(clip); a.play(); a.time = Math.random() * clip.duration;
+function clonaPessoa(rig, clip, alt) {
+  const m = cloneSkinned(rig);
+  rig.matrixWorld.decompose(m.position, m.quaternion, m.scale); m.position.set(0, 0, 0);
+  const inner = new THREE.Group(); inner.add(m);
+  const mats = [];
+  m.traverse(o => { if (o.isMesh) { o.frustumCulled = false; o.material = o.material.clone(); o.material.metalness = 0; o.material.roughness = .85; o.material.transparent = true; mats.push(o.material); } });
+  const mixer = new THREE.AnimationMixer(m); const a = mixer.clipAction(clip); a.play(); a.time = Math.random() * clip.duration; mixer.update(0);
+  inner.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(inner, true); m.scale.multiplyScalar(alt / (box.max.y - box.min.y));
+  inner.updateMatrixWorld(true); const b2 = new THREE.Box3().setFromObject(inner, true);
+  m.position.set(-(b2.min.x + b2.max.x) / 2, -b2.min.y, -(b2.min.z + b2.max.z) / 2);
+  return { inner, mixer, mats };
+}
+new GLTFLoader().load('models/turma.glb', (g) => {
+  g.scene.updateMatrixWorld(true);
+  const kits = TURMA_RIGS.map((nm, k) => {
+    const rig = g.scene.getObjectByName(nm); const clip = g.animations.find(a => a.name === 'c' + k + '_andar');
+    return rig && clip && TURMA_ALT[k] >= 1.4 ? { rig, clip, alt: TURMA_ALT[k] } : null;
+  }).filter(Boolean);
+  kits.forEach((kit, k) => {
+    const pe = clonaPessoa(kit.rig, kit.clip, kit.alt);
+    const holder = new THREE.Group(); holder.add(pe.inner); scene.add(holder);
     // metade anda do outro lado da rua; a outra metade na calçada do Luga, lá atrás dele
     const ladoLuga = k % 2 === 0;
-    const p = { obj: holder, mixer, mat, vel: passo * altura * (.9 + Math.random() * .15), dir: k % 3 ? -1 : 1, ladoLuga, x: ladoLuga ? 5.45 : -(4.1 + (k % 3) * .45), aparece: 1 };
+    const p = { obj: holder, mixer: pe.mixer, mats: pe.mats, vel: 1.05 + Math.random() * .2, dir: k % 3 ? -1 : 1, ladoLuga, x: ladoLuga ? 5.45 : -(4.1 + (k % 3) * .45), aparece: 1 };
     p.z = luga.z - 8 - k * 6;
     pedestres.push(p);
-  }
+  });
 }, undefined, (e) => relata('pedestres: ' + e.message));
 function atualizaPedestres(dt) {
   for (const p of pedestres) {
@@ -189,7 +178,7 @@ function atualizaPedestres(dt) {
     p.aparece = Math.min(1, p.aparece + dt / 1.2);
     let op = p.aparece;
     if (p.dir > 0) op = Math.min(op, Math.max(0, (perto - (p.ladoLuga ? 3 : -4)) / 3)); // quem vem na direção dele some antes de chegar
-    p.mat.opacity = op; p.obj.visible = op > .01;
+    for (const m of p.mats) m.opacity = op; p.obj.visible = op > .01;
     p.obj.position.set(p.x, .14, p.z); p.obj.rotation.y = p.dir > 0 ? 0 : Math.PI;
   }
 }
