@@ -72,20 +72,20 @@ new GLTFLoader().load('models/luga.glb', (g) => {
 }, undefined, (e) => { document.getElementById('carregando').textContent = 'Não consegui carregar o Luga.'; relata('modelo: ' + e.message); });
 
 // ---------------- câmera: segue o Luga e troca de ângulo de vez em quando
+// sempre DE FRENTE: a câmera vai andando de costas na frente dele; só muda a distância e a altura, devagar
 const ANGULOS = [
-  { dx: -2.0, dy: 1.7, dz: 6.6, ly: 1.15 },   // de frente, um pouco do lado da rua
-  { dx: -4.6, dy: 2.0, dz: 3.4, ly: 1.15 },   // de lado (da rua), mostrando as casas atrás
-  { dx: -1.1, dy: .8, dz: 5.2, ly: 1.35 },    // baixinho, de frente
-  { dx: -3.0, dy: 3.6, dz: 7.6, ly: 1.0 },    // mais alto, mostrando a rua
+  { dx: -.8, dy: 1.6, dz: 6.4, ly: 1.15 },
+  { dx: -.6, dy: 1.25, dz: 5.4, ly: 1.25 },
+  { dx: -1.0, dy: 2.1, dz: 7.3, ly: 1.05 },
 ];
-const FALA_CAM = { dx: -1.4, dy: 1.5, dz: 4.2, ly: 1.3 };
+const FALA_CAM = { dx: -.7, dy: 1.45, dz: 4.4, ly: 1.3 };
 let angulo = 0, trocaAngulo = 10;
 const camPos = new THREE.Vector3(), camAlvo = new THREE.Vector3(), tmp = new THREE.Vector3();
 let camIni = false;
 function atualizaCamera(dt, t) {
   if (t > trocaAngulo) { angulo = (angulo + 1 + Math.floor(Math.random() * (ANGULOS.length - 1))) % ANGULOS.length; trocaAngulo = t + 9 + Math.random() * 6; }
   const a = luga.falando || luga.modo === 'feliz' ? FALA_CAM : ANGULOS[angulo];
-  const balanço = Math.sin(t * .23) * .35;
+  const balanço = Math.sin(t * .23) * .15;
   tmp.set(CALCADA_X + a.dx + balanço, a.dy, luga.z + a.dz);
   if (!camIni) { camPos.copy(tmp); camIni = true; }
   camPos.lerp(tmp, 1 - Math.exp(-dt * (luga.falando ? 2.2 : 1.1)));
@@ -107,7 +107,7 @@ function atualizaLuga(dt, t) {
   }
   luga.obj.position.set(CALCADA_X, .14, luga.z);
   // vira um pouco para a câmera quando fala
-  const alvoRot = luga.falando || luga.modo === 'feliz' ? -.35 : 0;
+  const alvoRot = luga.falando || luga.modo === 'feliz' ? -.15 : 0;
   luga.obj.rotation.y += (alvoRot - luga.obj.rotation.y) * Math.min(1, dt * 4);
   sol.position.set(CALCADA_X - 6, 14, luga.z + 4); sol.target.position.set(CALCADA_X, 0, luga.z);
 }
