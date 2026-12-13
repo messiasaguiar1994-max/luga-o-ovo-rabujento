@@ -29,7 +29,7 @@ document.getElementById('cena').appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0xdff0ff, 45, 120);
 const camera = new THREE.PerspectiveCamera(50, 9 / 16, .1, 500);
-addEventListener('resize', () => { medePalco(); renderer.setSize(SW, SH); bw = 0; });
+addEventListener('resize', () => { medePalco(); renderer.setSize(SW, SH); bw = 0; pw = 0; });
 
 scene.add(new THREE.HemisphereLight(0xeaf6ff, 0x6c8a4f, 1.6));
 const sol = new THREE.DirectionalLight(0xfff1d6, 2.4);
@@ -131,13 +131,24 @@ function mostraBalao(f) {
 }
 function escondeBalao() { balao.style.display = 'none'; }
 const v3 = new THREE.Vector3();
+const placa = document.getElementById('placa-luga');
+let pw = 0, ph = 0;
 function posicionaBalao() {
-  if (!luga.obj || balao.style.display === 'none') return;
-  v3.set(CALCADA_X, 2.05, luga.z).project(camera);
+  if (!luga.obj) return;
+  // placa "Luga, o ovo arrogante" logo acima da cabeça
+  v3.set(CALCADA_X, 1.95, luga.z).project(camera);
+  if (!pw) { pw = placa.offsetWidth; ph = placa.offsetHeight; }
+  let px = (v3.x * .5 + .5) * SW, py = (-v3.y * .5 + .5) * SH - 8;
+  px = Math.max(pw / 2 + 6, Math.min(SW - pw / 2 - 6, px));
+  py = Math.max(ph + SH * .02, py);
+  placa.style.transform = `translate(${Math.round(px - pw / 2)}px, ${Math.round(py - ph)}px)`;
+  if (balao.style.display === 'none') { placa.style.opacity = 1; return; }
+  // balão do comentário fica ACIMA da placa (nunca no mesmo lugar)
   if (!bw) { bw = balao.offsetWidth; bh = balao.offsetHeight; }
-  let x = (v3.x * .5 + .5) * SW, y = (-v3.y * .5 + .5) * SH - 16;
+  let x = px, y = py - ph - SW * .045;
   x = Math.max(bw / 2 + 8, Math.min(SW - bw / 2 - 8, x));
-  y = Math.max(bh + SH * .04, Math.min(SH * .55, y));
+  const topo = bh + SH * .03;
+  if (y < topo) { y = topo; placa.style.opacity = (y > py - ph - 4) ? 0 : 1; } else placa.style.opacity = 1; // sem espaço: a placa some enquanto o balão aparece
   balao.style.transform = `translate(${Math.round(x - bw / 2)}px, ${Math.round(y - bh)}px)`;
 }
 // confete na comemoração
@@ -168,6 +179,35 @@ async function amplifica() {
     const comp = actx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 6; comp.attack.value = .003; comp.release.value = .2;
     src.connect(g); g.connect(comp); comp.connect(actx.destination);
   } catch (e) { relata('amplificador: ' + e.message); }
+}
+// música de fundo em loop (abaixa enquanto ele fala) — ?musica=0.3 muda o volume
+const VOL_MUSICA = Math.max(0, Math.min(1, parseFloat(qs.get('musica') || '0.32')));
+const musica = new Audio('sons/musica.mp3'); musica.loop = true; musica.volume = 0; musica.preload = 'auto';
+let musicaAlvo = VOL_MUSICA;
+function ligaMusica() { if (!somDaFala || !VOL_MUSICA) return; musica.play().catch(() => { }); }
+setInterval(() => { const alvo = somDaFala ? (luga.falando ? musicaAlvo * .35 : musicaAlvo) : 0; musica.volume += (alvo - musica.volume) * .25; }, 100);
+// passos: batidinha de sapato feita na hora (não precisa de arquivo)
+function passo(forte) {
+  if (!somDaFala || !actx || actx.state !== 'running') return;
+  try {
+    const t0 = actx.currentTime, n = actx.createBuffer(1, Math.floor(actx.sampleRate * .09), actx.sampleRate), d = n.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 4);
+    const src = actx.createBufferSource(); src.buffer = n;
+    const f = actx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 900 + Math.random() * 500; f.Q.value = 1.2;
+    const g = actx.createGain(); g.gain.value = (forte ? .55 : .4) * (.85 + Math.random() * .3);
+    src.connect(f); f.connect(g); g.connect(actx.destination); src.start(t0);
+    const o = actx.createOscillator(); o.frequency.setValueAtTime(150, t0); o.frequency.exponentialRampToValueAtTime(60, t0 + .08);
+    const go = actx.createGain(); go.gain.setValueAtTime(.35, t0); go.gain.exponentialRampToValueAtTime(.001, t0 + .1);
+    o.connect(go); go.connect(actx.destination); o.start(t0); o.stop(t0 + .12);
+  } catch { }
+}
+let faseAnt = 0, pe = 0;
+function somDosPassos() {
+  const a = luga.acoes.andar;
+  if (!a || luga.atual !== a || luga.falando || luga.modo !== 'andar') return;
+  const fase = (a.time % 1) / 1; // ciclo de 1 s: um pé em 0.25 e o outro em 0.75
+  for (const m of [.25, .75]) if ((faseAnt < m && fase >= m) || (faseAnt > fase && m < fase)) passo(pe++ % 2);
+  faseAnt = fase;
 }
 async function tocarAudio(texto, url) {
   let dur = Math.max(2.5, texto.length / 14);
@@ -228,12 +268,12 @@ function iniciar(teste) {
   if (!teste && !usuario) { document.getElementById('in-user').focus(); return; }
   try { localStorage.setItem('luga', JSON.stringify({ usuario, voz })); } catch { }
   document.getElementById('inicio').style.display = 'none';
-  amplifica();
+  amplifica(); ligaMusica();
   if (!window.io) { status('Sem servidor: abrindo só o cenário'); return; }
   sock = window.io();
   sock.on('connect', () => sock.emit('iniciar', { usuario, voz, teste }));
   sock.on('status', (s) => status(s.texto, s.ok));
-  sock.on('papel', (p) => { somDaFala = !!p.voz; });
+  sock.on('papel', (p) => { somDaFala = !!p.voz; if (somDaFala) ligaMusica(); else musica.pause(); });
   sock.on('fala', (f) => { f.onDone = () => sock.emit('tocou', f.id); recebeFala(f); });
   if (teste) {
     const b = document.getElementById('testes'); b.style.display = 'flex';
@@ -246,7 +286,7 @@ document.getElementById('in-user').value = CFG.usuario;
 document.getElementById('in-voz').value = CFG.voz;
 document.getElementById('btn-live').onclick = () => iniciar(false);
 document.getElementById('btn-teste').onclick = () => iniciar(true);
-addEventListener('pointerdown', () => { amplifica(); if (actx && actx.state !== 'running') actx.resume().catch(() => { }); });
+addEventListener('pointerdown', () => { amplifica(); ligaMusica(); if (actx && actx.state !== 'running') actx.resume().catch(() => { }); });
 if (CFG.auto && CFG.usuario) iniciar(false);
 
 // ---------------- laço principal
@@ -254,6 +294,7 @@ let tAnt = performance.now(), tTot = 0;
 renderer.setAnimationLoop(() => {
   const agora = performance.now(), dt = Math.min(.05, (agora - tAnt) / 1000); tAnt = agora; tTot += dt; const t = tTot;
   atualizaLuga(dt, t);
+  somDosPassos();
   atualizaRua(luga.z);
   atualizaCamera(dt, t);
   ceu.ceu.position.set(camera.position.x, 0, camera.position.z);
