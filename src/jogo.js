@@ -62,6 +62,7 @@ new GLTFLoader().load('models/luga.glb', (g) => {
   luga.obj.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
   scene.add(luga.obj);
   luga.mixer = new THREE.AnimationMixer(luga.obj);
+  luga.obj.traverse(o => { if (o.isBone && o.name === 'queixo') luga.queixo = o; });
   for (const c of g.animations) {
     const a = luga.mixer.clipAction(c);
     if (c.name === 'feliz') { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
@@ -106,10 +107,27 @@ function atualizaLuga(dt, t) {
     luga.modo = 'andar'; luga.prox = t + 15 + Math.random() * 15; toca('andar');
   }
   luga.obj.position.set(CALCADA_X, .14, luga.z);
+  mexeQueixo(dt, t);
   // vira um pouco para a câmera quando fala
   const alvoRot = luga.falando || luga.modo === 'feliz' ? -.15 : 0;
   luga.obj.rotation.y += (alvoRot - luga.obj.rotation.y) * Math.min(1, dt * 4);
   sol.position.set(CALCADA_X - 6, 14, luga.z + 4); sol.target.position.set(CALCADA_X, 0, luga.z);
+}
+
+// queixo acompanha a voz (a boca não abre: só o queixo sobe e desce)
+const QX = new THREE.Vector3(1, 0, 0), qDelta = new THREE.Quaternion();
+let abre = 0;
+function mexeQueixo(dt, t) {
+  if (!luga.queixo) return;
+  let alvo = 0;
+  if (luga.falando && !audioEl.paused && analisador) {
+    analisador.getByteTimeDomainData(ondas); let e = 0;
+    for (let i = 0; i < ondas.length; i += 2) { const v = (ondas[i] - 128) / 128; e += v * v; }
+    alvo = Math.min(1, Math.max(0, (Math.sqrt(e / (ondas.length / 2)) - .03) * 7));
+  } else if (luga.falando && (!audioEl.paused || speechSynthesis?.speaking || qs.get('testeQueixo'))) alvo = qs.get('testeQueixo') === '2' ? 1 : .5 + .5 * Math.sin(t * 17) * Math.sin(t * 5.3);
+  abre += (alvo - abre) * Math.min(1, dt * 22);
+  qDelta.setFromAxisAngle(QX, abre * THREE.MathUtils.degToRad(16));
+  luga.queixo.quaternion.multiply(qDelta);
 }
 
 // ---------------- balão com foto, @ e comentário
@@ -164,7 +182,7 @@ function confete() {
 
 // ---------------- som
 const audioEl = new Audio(); audioEl.crossOrigin = 'anonymous';
-let actx = null, amplificado = false, somDaFala = true;
+let actx = null, amplificado = false, somDaFala = true, analisador = null; const ondas = new Uint8Array(512);
 async function amplifica() {
   if (amplificado) return;
   try {
@@ -173,6 +191,7 @@ async function amplifica() {
     if (actx.state !== 'running') return;
     amplificado = true;
     const src = actx.createMediaElementSource(audioEl);
+    analisador = actx.createAnalyser(); analisador.fftSize = 512; src.connect(analisador);
     const g = actx.createGain(); g.gain.value = GANHO;
     const comp = actx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 6; comp.attack.value = .003; comp.release.value = .2;
     src.connect(g); g.connect(comp); comp.connect(actx.destination);
