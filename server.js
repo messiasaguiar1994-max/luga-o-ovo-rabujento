@@ -117,7 +117,7 @@ async function chamaIA(pedido, max = 120) {
 
 async function resposta(it) {
   const n = limpaNome(it.nome);
-  if (it.tipo === 'monologo') return daPilha('mono', MONOLOGOS);
+  if (it.tipo === 'monologo') return sessao.modo === 'ovos' ? daPilha('mono' + (sessao.fase || 'granja'), sessao.fase === 'lago' ? MONO_LAGO : MONO_GRANJA) : daPilha('mono', MONOLOGOS);
   if (it.tipo === 'jogo') return it.texto;
   if (it.tipo === 'comentario') {
     if (RE_CUIDADO.test(it.texto)) return `${n}, agora falando sério: você importa, viu? Procura alguém de confiança ou liga pro CVV, no 188. É de graça, a qualquer hora. Se cuida.`;
@@ -149,6 +149,13 @@ const COISAS_DE_VELHO = ['os véi do dominó da praça vão tudo ficar com invej
 async function agradecimento(lista) {
   const nomes = lista.map(i => limpaNome(i.nome, i.arroba));
   const juntos = nomes.length === 1 ? nomes[0] : nomes.slice(0, -1).join(', ') + ' e ' + nomes[nomes.length - 1];
+  if (lista[0].efeito === 'atrapalha') {
+    const abertura = daPilha('bronca', BRONCAS)(juntos, nomes.length > 1);
+    const p = `Alguém do chat acabou de mandar a raposa roubar os ${lista[0].ovos >= 100 ? 'muitos ' : ''}ovos da sua cesta (é brincadeira do jogo). Escreva SÓ UMA frase curta (até 18 palavras), indignada e engraçada, de velho rabugento que perdeu os ovos, sem xingar, sem dizer nome de ninguém e sem dizer nome de presente. Ex.: "Agora vou ter que catar tudo de novo, com essa minha coluna!". Não repita: ${sessao.agrados.join(' | ') || 'nada'}`;
+    let resto = (await chamaIA(p, 70)).replace(/^["“]|["”]$/g, '').trim();
+    if (!resto) resto = daPilha('broncaResto', BRONCA_RESTO);
+    return abertura + ' ' + semPresente(resto);
+  }
   const varios = nomes.length > 1;
   const abertura = varios ? daPilha('aberturaGrupo', ABERTURAS_GRUPO)(juntos) : daPilha('abertura', ABERTURAS)(juntos);
   const grande = lista.some(i => i.tamanho === 'grande' || i.tamanho === 'enorme');
@@ -159,6 +166,26 @@ async function agradecimento(lista) {
   if (!resto || /obrigad|valeu|alegria/i.test(resto.split(/[.!?]/)[0])) resto = velho ? (ideia.charAt(0).toUpperCase() + ideia.slice(1) + '!') : daPilha('planoPronto', PLANO_PRONTO)(ideia);
   return abertura + ' ' + semPresente(resto);
 }
+// o chat ajuda ou atrapalha: rosa/capivara põem ovos na cesta; GG/rosquinha mandam a raposa roubar
+// (nada disso aparece escrito na tela; o chat descobre vendo acontecer)
+function efeitoDoAgrado(nome, moedas, qtd) {
+  const n = String(nome || '').toLowerCase();
+  const q = Math.max(1, qtd || 1);
+  if (/^gg$|\bgg\b/.test(n)) return { tipo: 'atrapalha', qtd: 10 * q };
+  if (/donut|rosquinha|doughnut/.test(n)) return { tipo: 'atrapalha', qtd: 100 * q };
+  if (/capy|capivara/.test(n)) return { tipo: 'ajuda', qtd: 100 * q };
+  if (/rose|rosa/.test(n)) return { tipo: 'ajuda', qtd: 10 * q };
+  return { tipo: 'ajuda', qtd: Math.max(10, Math.round((moedas || 1) * 10)) * q }; // outros agrados também ajudam
+}
+const BRONCAS = [
+  (n, v) => `${n}, ${v ? 'seus' : 'seu'} sem-vergonha! Mandou a raposa levar meus ovos!`,
+  (n) => `Eu vi, ${n}! Foi você que soltou essa raposa!`,
+  (n) => `${n}, isso é coisa que se faça com um velho trabalhador?`,
+  (n) => `Ô ${n}, você vai me pagar cada ovo, viu?`,
+  (n) => `Pega ladrão! ${n}, eu sei que foi você!`,
+  (n) => `${n}, a raposa é sua? Porque o prejuízo é meu!`,
+];
+const BRONCA_RESTO = ['Agora vou ter que catar tudo de novo, com essa minha coluna!', 'Era o almoço da semana inteira!', 'Assim eu não fico rico nunca!', 'Vou contar pra galinha, ela que se vire pra botar mais!'];
 const ABERTURAS_GRUPO = [
   (n) => `${n}, vocês são dos meus!`,
   (n) => `Eita, ${n}! O velho tá rico!`,
@@ -233,6 +260,16 @@ const JOGO_FALAS = {
   recorde: (n) => [`Recorde! ${n} moedas! Nunca vi tanto dinheiro junto na minha vida!`, `${n} moedas! É o novo recorde! Os véi do dominó vão morrer de inveja!`, `Recorde de ${n} moedas! Hoje o velho janta fora!`],
   marco: { 50: ['Cinquenta moedinhas! Já dá pra um pão com manteiga!', 'Cinquenta! Tô ficando rico, devagarinho!'], 100: ['Cem moedas! Já dá pra pagar o fiado da padaria!', 'Cem! Segura que o velho tá rico!'], 200: ['Duzentas moedas! Vou comprar uma dentadura nova!', 'Duzentas! Nunca fui tão rico na vida!'], 300: ['Trezentas! Tô quase comprando uma cabra!'], 500: ['Quinhentas moedas! Agora eu compro o terreno!'], 1000: ['Mil moedas! Sou milionário! Quase!'] },
 };
+JOGO_FALAS.ovos = {
+  marco: { 100: ['Cem ovos! Já dá pra fazer uma omelete do tamanho da praça!', 'Cem! Essas galinhas tão trabalhando mais que eu!'], 250: ['Duzentos e cinquenta ovos! A coluna já tá reclamando!', 'Duzentos e cinquenta! Vou vender e comprar uma galinha nova!'], 500: ['Quinhentos ovos! Metade do caminho, e eu já tô morto de cansado!', 'Quinhentos! Os véi do dominó não acreditam!'], 750: ['Setecentos e cinquenta! Falta pouco pro caminhão chegar!', 'Setecentos e cinquenta ovos! Segura a cesta que ela tá pesando!'] },
+  marcoLago: { 100: ['Cem conchinhas! Vou vender pra turista na praia!', 'Cem! E a água tá gelada, viu?'], 250: ['Duzentas e cinquenta conchas! Tô parecendo um peixe velho!'], 500: ['Quinhentas! Metade do barco já!'], 750: ['Setecentas e cinquenta! Já tô enrugado que nem uva passa!'] },
+  veiculo: ['Olha o caminhão chegando! Mil ovos, minha gente! Agora eu fico rico!', 'Chegou o caminhão! Cuidado com os ovos, motorista, que é meu sustento!', 'Mil ovos! O caminhão veio buscar! Hoje o velho janta fora!'],
+  veiculoLago: ['O barco chegou! Mil conchas pra vender na feira!', 'Olha o barco! Leva minhas conchas com cuidado, marinheiro!'],
+  lago: ['Agora é na lagoa! Bora catar concha, que ovo eu já enjoei!', 'Água gelada! Quem mandou eu aceitar esse emprego?'],
+  granja: ['De volta pra granja! As galinhas tavam com saudade, eu não.', 'Outro dia de trabalho. Bora catar ovo, Luga!'],
+  piloto: ['Vou trabalhar sozinho um pouco, que o patrão foi tomar um café.', 'Deixa comigo, eu cato sozinho. Como sempre, aliás.'],
+  pilotoFim: ['Pronto, voltou o patrão. Agora me ajuda aí!', 'Cansei de trabalhar sozinho. Cadê o patrão?'],
+};
 let ultimaFalaJogo = 0;
 function falaDoJogo(ev) {
   const agora = Date.now();
@@ -243,9 +280,49 @@ function falaDoJogo(ev) {
     const lista = JOGO_FALAS.bateu[ev.nome] && Math.random() < .7 ? JOGO_FALAS.bateu[ev.nome] : JOGO_FALAS.bateu._;
     return daPilha('jogoBateu' + (lista === JOGO_FALAS.bateu._ ? '_' : ev.nome), lista);
   }
-  if (ev.tipo === 'marco') { const l = JOGO_FALAS.marco[ev.valor]; return l ? daPilha('jogoMarco' + ev.valor, l) : null; }
+  if (ev.tipo === 'marco') { const tab = ev.fase === 'lago' ? JOGO_FALAS.ovos.marcoLago : ev.fase === 'granja' ? JOGO_FALAS.ovos.marco : JOGO_FALAS.marco; const l = tab[ev.valor]; return l ? daPilha('jogoMarco' + ev.fase + ev.valor, l) : null; }
+  if (ev.tipo === 'veiculo') return daPilha('veic' + ev.fase, ev.fase === 'lago' ? JOGO_FALAS.ovos.veiculoLago : JOGO_FALAS.ovos.veiculo);
+  if (ev.tipo === 'fase') sessao.fase = ev.fase;
+  if (ev.tipo === 'fase') return daPilha('fase' + ev.fase, ev.fase === 'lago' ? JOGO_FALAS.ovos.lago : JOGO_FALAS.ovos.granja);
+  if (ev.tipo === 'piloto') return daPilha('piloto' + ev.ligado, ev.ligado ? JOGO_FALAS.ovos.piloto : JOGO_FALAS.ovos.pilotoFim);
   return null;
 }
+const MONO_GRANJA = [
+  'Essa galinha bota um ovo e canta como se tivesse ganhado na loteria. Exagerada.',
+  'Ovo, ovo, ovo... Eu sou um ovo catando ovo. Isso é quase canibalismo.',
+  'Minha coluna tá rangendo mais que a porteira dessa granja.',
+  'Se a galinha ganhasse por ovo, ela era mais rica que eu.',
+  'Essa vaca me olhando com essa cara... Vai trabalhar, vaca!',
+  'Patrão disse que a cesta é leve. Leve é a carteira dele, que ele nunca abre.',
+  'Cheiro de mato, passarinho cantando... Bonito. Mas não paga boleto.',
+  'No meu tempo ovo custava um tostão. Hoje custa um rim.',
+  'Esse jumento tá parado faz uma hora. É o funcionário do mês, com certeza.',
+  'Galinha, bota mais rápido, que eu não tenho a vida toda. Na verdade tenho pouca.',
+  'Ninguém pergunta como o ovo tá. Só querem saber do ovo dos outros.',
+  'Quando eu juntar dinheiro vou comprar umas cabras. Cabra não bota ovo, graças a Deus.',
+  'Os véi do dominó acham que eu tô de férias. Tô é na labuta!',
+  'Essa raposa anda rondando por aí... Se aparecer, leva uma bengalada.',
+  'Já catei tanto ovo hoje que tô vendo ovo até quando fecho o olho.',
+  'Chão cheio de mato, sol na cabeça... E o salário? Uma omelete.',
+  'Essas galinhas fofocam mais que as vizinhas da praça.',
+  'O caminhão só vem com mil ovos. Quem inventou essa regra nunca catou ovo.',
+  'Alpaca, pare de me encarar. Eu sei que sou bonito.',
+  'Meu neto queria vir ajudar. Mandei estudar, que ovo eu cato sozinho.',
+];
+const MONO_LAGO = [
+  'Água gelada da peste! Quem mandou eu aceitar esse emprego?',
+  'Ovo boia, sabia? Eu sou a prova viva. Infelizmente.',
+  'Concha bonita não paga conta, mas turista paga. Bora catar.',
+  'Se um peixe me morder eu processo o lago.',
+  'Tô nadando sim, e daí? Nunca viu ovo nadando, não?',
+  'No meu tempo a gente nadava de roupa e sapato. E gostava.',
+  'Essa água tá mais fria que o coração do meu patrão.',
+  'Já tô enrugado que nem uva passa. Mais ainda, quero dizer.',
+  'Coqueiro bonito... Se caísse um coco na minha cabeça, pelo menos eu descansava.',
+  'Concha, concha, concha... Daqui a pouco eu viro caranguejo.',
+  'O barco só vem com mil conchas. Que regra besta.',
+  'Se eu afundar, alguém avisa os véi do dominó.',
+];
 const MONOLOGOS = [
   'Pão a um real e cinquenta. No meu tempo, com isso eu comprava a padaria.',
   'Aposentadoria caiu ontem. Hoje já não tem mais nada. Rápido que nem o vento.',
@@ -296,6 +373,13 @@ const MONOLOGOS = [
   'Lá em casa a internet é do vizinho. Quando ele desliga, eu fico sem saber das notícias.',
   'Antigamente o povo respeitava os mais velhos. Hoje só me pedem pra sair da frente.',
   'Aquela padaria ali vende fiado? Não? Então nem olho pra ela.',
+  'Essa galinha bota um ovo e canta como se tivesse ganhado na loteria. Exagerada.',
+  'Ovo, ovo, ovo... Eu sou um ovo catando ovo. Isso é quase canibalismo.',
+  'Minha coluna tá rangendo mais que a porteira dessa granja.',
+  'Se a galinha ganhasse por ovo, ela era mais rica que eu.',
+  'Essa vaca me olhando com essa cara... Vai trabalhar, vaca!',
+  'Patrão disse que a cesta é leve. Leve é a carteira dele, que ele nunca abre.',
+  'Cheiro de mato, passarinho cantando... Bonito. Mas não paga boleto.',
 ];
 function frasePronta(n) { return daPilha('pronta', PRONTAS)(n); }
 
@@ -376,7 +460,8 @@ function pegaGrupo() {
   if (tipo === 'comentario' && !temCom) tipo = temPres ? 'presente' : 'outro';
   if (tipo === 'outro') return { tipo: 'um', itens: [sessao.fila.shift()] };
   vezDe = tipo === 'presente' ? 'comentario' : 'presente';
-  const doTipo = sessao.fila.filter(i => i.tipo === tipo);
+  let doTipo = sessao.fila.filter(i => i.tipo === tipo);
+  if (tipo === 'presente' && doTipo.length) doTipo = doTipo.filter(i => (i.efeito || 'ajuda') === (doTipo[0].efeito || 'ajuda'));
   const escolhidos = [];
   const ordem = tipo === 'comentario' ? [...doTipo.filter(i => !recenteResp(i)), ...doTipo.filter(recenteResp)] : doTipo;
   const max = tipo === 'presente' ? (doTipo.length > 12 ? 5 : doTipo.length > 6 ? 4 : 3) : 3; // muita gente mandando: agradece mais gente por vez
@@ -434,7 +519,7 @@ async function processa() {
       const { audio, qual } = await gerarAudio(txt, true, false);
       sessao.agrados.push(txt.slice(0, 90)); if (sessao.agrados.length > 5) sessao.agrados.shift();
       console.log('Fala enviada: [presente x' + g.itens.length + ']', g.itens.map(i => i.nome).join(', '), '|', txt.slice(0, 70), '| voz:', qual);
-      emiteFala(g.itens[0], txt, audio, { pessoas: g.itens.map(i => ({ nome: i.nome, arroba: i.arroba || '', foto: i.foto || '', presenteImg: i.giftImg || null, qtd: i.qtd || 1 })) });
+      emiteFala(g.itens[0], txt, audio, { efeito: g.itens[0].efeito || 'ajuda', pessoas: g.itens.map(i => ({ nome: i.nome, arroba: i.arroba || '', foto: i.foto || '', presenteImg: i.giftImg || null, qtd: i.qtd || 1 })) });
     } else if (g.tipo === 'comentario' && g.itens.length > 1) {
       const txts = await respostasEmGrupo(g.itens);
       const bufs = await Promise.all(txts.map(t => vozFish(t, sessao.voz, false).then(b => b || vozEdge(t))));
@@ -543,10 +628,12 @@ async function conectar(usuario) {
     const valor = (moedas || 1) * qtd;
     const tamanho = valor >= 500 ? 'enorme' : valor >= 30 ? 'grande' : valor >= 10 ? 'medio' : 'pequeno';
     console.log('Presente:', nome, '→', giftName, 'x' + qtd, '| valor', valor);
+    const ef = efeitoDoAgrado(giftName, moedas, qtd);
+    io.emit('presente', { nome, arroba: d.user?.uniqueId || '', foto: foto(d.user), qtd, efeito: ef });
     // presentes soltos da mesma pessoa em poucos segundos viram um agradecimento só
-    const ja = sessao.fila.find(i => i.tipo === 'presente' && i.nome === nome);
-    if (ja) { ja.qtd += qtd; ja.valor += valor; return; }
-    enfileira({ tipo: 'presente', nome, arroba: d.user?.uniqueId || '', foto: foto(d.user), giftImg: gImg ? '/foto?u=' + encodeURIComponent(gImg) : null, qtd, valor, tamanho });
+    const ja = sessao.fila.find(i => i.tipo === 'presente' && i.nome === nome && i.efeito === ef.tipo);
+    if (ja) { ja.qtd += qtd; ja.valor += valor; ja.ovos += ef.qtd; return; }
+    enfileira({ tipo: 'presente', nome, arroba: d.user?.uniqueId || '', foto: foto(d.user), giftImg: gImg ? '/foto?u=' + encodeURIComponent(gImg) : null, qtd, valor, tamanho, efeito: ef.tipo, ovos: ef.qtd });
   });
   live.on(WebcastEvent.MEMBER, (d) => {
     if (live !== esta) return;
@@ -590,8 +677,9 @@ io.on('connection', (s) => {
     const outra = [...io.sockets.sockets.values()].find(x => x.id !== s.id && x.data.iniciou && !x.data.teste) || [...io.sockets.sockets.values()].find(x => x.id !== s.id && x.data.iniciou);
     defineVoz(outra ? outra.id : null);
   });
-  s.on('iniciar', ({ usuario, voz, teste } = {}) => {
+  s.on('iniciar', ({ usuario, voz, teste, modo } = {}) => {
     s.data.iniciou = true; s.data.teste = !!teste;
+    if (['ovos', 'corrida', 'passeio'].includes(modo)) sessao.modo = modo;
     const atual = telaVoz && io.sockets.sockets.get(telaVoz);
     if (!teste || !atual || atual.data.teste) defineVoz(s.id); else s.emit('papel', { voz: false });
     if (voz) sessao.voz = String(voz).trim();
@@ -605,18 +693,21 @@ io.on('connection', (s) => {
     const [n, t] = TESTES[testeK++ % TESTES.length];
     enfileira({ tipo: 'comentario', nome: n, foto: '', texto: String(txt || t).slice(0, 150) });
   });
-  s.on('testePresente', (qtd) => {
+  s.on('testePresente', (qtd, qual) => {
     if (!s.data.teste || (live && Date.now() - ultimoEvento < 90e3)) return;
     const q = Math.max(1, Math.min(99, Number(qtd) || 1));
-    enfileira({ tipo: 'presente', nome: 'teste_' + Math.floor(Math.random() * 900 + 100), foto: '', giftImg: null, qtd: q, valor: q, tamanho: q >= 30 ? 'grande' : 'pequeno' });
+    const nome = 'teste_' + Math.floor(Math.random() * 900 + 100);
+    const ef = qual === 'rosquinha' ? efeitoDoAgrado('Donut', 30, 1) : q >= 30 ? efeitoDoAgrado('Capybara', 99, 1) : efeitoDoAgrado('Rose', 1, q);
+    io.emit('presente', { nome, arroba: nome, foto: '', qtd: q, efeito: ef });
+    enfileira({ tipo: 'presente', nome, foto: '', giftImg: null, qtd: q, valor: q, tamanho: q >= 30 ? 'grande' : 'pequeno', efeito: ef.tipo, ovos: ef.qtd });
   });
   s.on('log', (t) => console.log('Tela do jogo:', String(t).slice(0, 200)));
   // controle do jogo pelo celular: repassa para as telas do jogo
-  s.on('controle', (acao) => { if (['esq', 'dir', 'pular'].includes(acao)) io.emit('controle', acao); });
+  s.on('controle', (acao) => { if (/^(esq|dir|pular|cima|baixo|pulo|piloto)(:(aperta|solta))?$/.test(String(acao))) io.emit('controle', acao); });
   // a tela do jogo conta o que aconteceu (bateu, recorde...) e o Luga comenta
   s.on('evento', (ev) => {
     if (telaVoz && s.id !== telaVoz) return;
-    if (!ev || typeof ev !== 'object') return;
+    if (!ev || typeof ev !== 'object' || !['comecou', 'bateu', 'marco', 'veiculo', 'fase', 'piloto'].includes(ev.tipo)) return;
     const txt = falaDoJogo(ev); if (!txt) return;
     ultimaFalaJogo = Date.now();
     enfileira({ tipo: 'jogo', nome: '', texto: txt });

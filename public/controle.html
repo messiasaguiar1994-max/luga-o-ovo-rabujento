@@ -5,40 +5,41 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Controle do Luga</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #1d2a33; color: #fff; font-family: 'Arial Black', Arial, sans-serif; touch-action: manipulation; user-select: none; -webkit-user-select: none; overflow: hidden; }
-  body { display: grid; grid-template-rows: auto 1fr 1fr; gap: 10px; padding: 10px; box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #1d2a33; color: #fff; font-family: 'Arial Black', Arial, sans-serif; touch-action: none; user-select: none; -webkit-user-select: none; overflow: hidden; }
+  body { display: grid; grid-template-rows: auto 1fr auto; gap: 10px; padding: 10px; box-sizing: border-box; }
   #topo { text-align: center; font-size: 15px; color: #fbbf24; }
   #topo small { display: block; font: 600 12px Arial; color: #9fb3c2; margin-top: 2px; }
-  button { font: 900 54px 'Arial Black', Arial; border: 4px solid #000; border-radius: 22px; color: #1b1b1b; box-shadow: 0 6px 0 #000; -webkit-tap-highlight-color: transparent; }
-  button:active, button.on { transform: translateY(5px); box-shadow: 0 1px 0 #000; }
-  #pular { background: #fde68a; }
-  .lados { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  #esq, #dir { background: #7dd3fc; }
+  #cruz { display: grid; grid-template: 1fr 1fr 1fr / 1fr 1fr 1fr; gap: 8px; }
+  button { font: 900 44px 'Arial Black', Arial; border: 4px solid #000; border-radius: 22px; color: #1b1b1b; background: #7dd3fc; box-shadow: 0 6px 0 #000; -webkit-tap-highlight-color: transparent; }
+  button.on { transform: translateY(5px); box-shadow: 0 1px 0 #000; }
+  #cima { grid-area: 1 / 2; } #esq { grid-area: 2 / 1; } #dir { grid-area: 2 / 3; } #baixo { grid-area: 3 / 2; }
+  #pulo { grid-area: 2 / 2; background: #fde68a; font-size: 22px; }
+  #piloto { background: #c4b5fd; font-size: 22px; padding: 14px; }
 </style>
 </head>
 <body>
   <div id="topo">CONTROLE DO LUGA<small id="st">conectando…</small></div>
-  <button id="pular">▲ PULAR / JOGAR</button>
-  <div class="lados"><button id="esq">◀</button><button id="dir">▶</button></div>
+  <div id="cruz">
+    <button id="cima">▲</button><button id="esq">◀</button><button id="pulo">PULA</button><button id="dir">▶</button><button id="baixo">▼</button>
+  </div>
+  <button id="piloto">🤖 PILOTO AUTOMÁTICO (liga / desliga)</button>
 <script src="/socket.io/socket.io.js"></script>
 <script>
 {
   const st = document.getElementById('st');
   const sock = io();
-  sock.on('connect', () => { st.textContent = 'conectado · toque PULAR para começar'; });
+  sock.on('connect', () => { st.textContent = 'conectado · segure as setas para andar'; });
   sock.on('disconnect', () => { st.textContent = 'sem conexão… tentando de novo'; });
-  const manda = (a, el) => { sock.emit('controle', a); if (navigator.vibrate) navigator.vibrate(15); el.classList.add('on'); setTimeout(() => el.classList.remove('on'), 120); };
-  for (const [id, a] of [['pular', 'pular'], ['esq', 'esq'], ['dir', 'dir']]) {
-    const el = document.getElementById(id);
-    el.addEventListener('touchstart', (e) => { e.preventDefault(); manda(a, el); }, { passive: false });
-    el.addEventListener('mousedown', () => manda(a, el));
-  }
-  addEventListener('keydown', (e) => {
-    const k = e.key.toLowerCase();
-    if (['arrowleft', 'a'].includes(k)) manda('esq', document.getElementById('esq'));
-    else if (['arrowright', 'd'].includes(k)) manda('dir', document.getElementById('dir'));
-    else if (['arrowup', 'w', ' '].includes(k)) manda('pular', document.getElementById('pular'));
-  });
+  // setas: enquanto o dedo estiver em cima, o Luga anda
+  const segura = (id) => {
+    const el = document.getElementById(id); let on = false;
+    const liga = (e) => { e.preventDefault(); if (on) return; on = true; el.classList.add('on'); sock.emit('controle', id + ':aperta'); if (navigator.vibrate) navigator.vibrate(12); };
+    const solta = (e) => { if (e) e.preventDefault(); if (!on) return; on = false; el.classList.remove('on'); sock.emit('controle', id + ':solta'); };
+    el.addEventListener('pointerdown', liga); el.addEventListener('pointerup', solta); el.addEventListener('pointerleave', solta); el.addEventListener('pointercancel', solta);
+  };
+  ['cima', 'baixo', 'esq', 'dir'].forEach(segura);
+  const toque = (id, acao) => { const el = document.getElementById(id); el.addEventListener('pointerdown', (e) => { e.preventDefault(); sock.emit('controle', acao); el.classList.add('on'); setTimeout(() => el.classList.remove('on'), 150); if (navigator.vibrate) navigator.vibrate(15); }); };
+  toque('pulo', 'pulo'); toque('piloto', 'piloto');
 }
 </script>
 </body>

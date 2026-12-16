@@ -5,13 +5,18 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { montaTrecho, montaCeu, montaPassaros, montaCarros, TRECHO, CALCADA_X } from './cidade.js';
 import { criarCorrida, FAIXAS } from './corrida.js';
+import { criarFazenda, META } from './fazenda.js';
+import { preparaRetarget, converteClipe } from './retarget.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 // ---------------- configuração (link > o que ficou salvo)
 const qs = new URLSearchParams(location.search);
 let salvo = {}; try { salvo = JSON.parse(localStorage.getItem('luga') || '{}'); } catch { }
 const CFG = { usuario: (qs.get('user') || salvo.usuario || '').replace(/^@/, ''), voz: qs.get('voz') || salvo.voz || '', auto: qs.get('auto') === '1' };
 const GANHO = Math.max(.2, Math.min(5, parseFloat(qs.get('volume') || '2.2')));
-const JOGO = qs.get('modo') !== 'passeio'; // modo jogo (corrida atrás do dinheiro); ?modo=passeio = só andando
+const MODO = qs.get('modo') || 'ovos'; // ovos (granja + lago, padrão) · corrida · passeio
+const JOGO = MODO === 'corrida';
+const OVOS = MODO === 'ovos';
 
 // ---------------- tela vertical 9:16
 const palco = document.getElementById('palco');
@@ -42,12 +47,13 @@ scene.add(sol, sol.target);
 { const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), .04).texture; scene.environmentIntensity = .35; pm.dispose(); }
 const ceu = montaCeu(scene);
 const passaros = montaPassaros(scene);
-const carros = JOGO ? { atualiza() { } } : montaCarros(scene); // no jogo a rua é a pista
+const carros = (JOGO || OVOS) ? { atualiza() { } } : montaCarros(scene); // no jogo a rua é a pista
 const corrida = criarCorrida(scene);
 
 // ---------------- rua infinita: trechos na frente são criados, os de trás são apagados
 const trechos = new Map();
 function atualizaRua(z) {
+  if (OVOS) return;
   const atual = Math.floor(z / TRECHO);
   for (let i = atual - 2; i <= atual + 5; i++) if (!trechos.has(i)) { const g = montaTrecho(i); trechos.set(i, g); scene.add(g); }
   for (const [i, g] of trechos) if (i < atual - 2 || i > atual + 6) { scene.remove(g); g.traverse(o => o.geometry && o.geometry.dispose()); trechos.delete(i); }
@@ -62,7 +68,30 @@ function toca(nome, fade = .35) {
   if (luga.atual) luga.atual.fadeOut(fade);
   luga.atual = a;
 }
-new GLTFLoader().load('models/luga.glb', (g) => {
+const carregador = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+// apelidos: os nomes antigos das animações apontam para as do pacote do Mixamo
+const APELIDO = { andar: 'andando', falar: 'conversando', bravo: 'gesto_bravo', feliz: 'comemorando', dancar: 'danca_da_galinha', parado: 'parado' };
+if (OVOS) (async () => {
+  try {
+    const [g, ga] = await Promise.all([carregador.loadAsync('models/luga_mx.glb'), carregador.loadAsync('models/luga_anims.glb')]);
+    const m = g.scene; const b = new THREE.Box3().setFromObject(m); m.scale.setScalar(fazenda.ALT_LUGA / (b.max.y - b.min.y)); m.updateMatrixWorld(true);
+    const rt = preparaRetarget(m);
+    luga.obj = new THREE.Group(); luga.obj.add(m); m.position.y = -new THREE.Box3().setFromObject(m).min.y;
+    m.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
+    scene.add(luga.obj);
+    luga.mixer = new THREE.AnimationMixer(m);
+    for (const c of ga.animations) {
+      const a = luga.mixer.clipAction(converteClipe(c, rt));
+      if (['comemorando', 'gesto_bravo', 'reacao_pequena_de_frente', 'pulo', 'empolgado'].includes(c.name)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
+      luga.acoes[c.name] = a;
+    }
+    for (const [ap, nome] of Object.entries(APELIDO)) if (!luga.acoes[ap]) luga.acoes[ap] = luga.acoes[nome];
+    fazenda.ligaLuga(luga);
+    toca('parado', 0);
+    document.getElementById('carregando').style.display = 'none';
+  } catch (e) { document.getElementById('carregando').textContent = 'Não consegui carregar o Luga.'; relata('modelo: ' + e.message); }
+})();
+if (!OVOS) new GLTFLoader().load('models/luga.glb', (g) => {
   luga.obj = g.scene; luga.obj.scale.setScalar(ESCALA);
   luga.obj.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
   scene.add(luga.obj);
@@ -100,6 +129,7 @@ function atualizaCameraJogo(dt, t) {
 }
 function atualizaCamera(dt, t) {
   if (JOGO) return atualizaCameraJogo(dt, t);
+  if (OVOS) return atualizaCameraOvos(dt, t);
   if (t > trocaAngulo) { angulo = (angulo + 1 + Math.floor(Math.random() * (ANGULOS.length - 1))) % ANGULOS.length; trocaAngulo = t + 9 + Math.random() * 6; }
   const a = luga.falando || luga.modo === 'feliz' ? FALA_CAM : ANGULOS[angulo];
   const balanço = Math.sin(t * .23) * .15;
@@ -111,6 +141,81 @@ function atualizaCamera(dt, t) {
 }
 
 // ---------------- comportamento: anda, para de vez em quando, fala, comemora
+// ---------------- jogo dos ovos (granja) e das conchas (lago)
+window.__luga = luga; 
+const fazenda = criarFazenda({ scene, loader: carregador, relata: (t) => relata(t), aoEvento: (ev) => eventoFazenda(ev) });
+window.__fz = fazenda;
+if (OVOS) { scene.fog = new THREE.Fog(0xdff0ff, 40, 110); fazenda.montaGranja(); }
+let ociosoDesde = 0, gestoAte = 0, gesto = '';
+function atualizaLugaOvos(dt, t) {
+  const st = fazenda.st;
+  fazenda.atualiza(dt, t);
+  const lago = st.fase === 'lago';
+  let quer;
+  if (gestoAte > t) quer = gesto;
+  else if (st.evento === 'veiculo' && st.andando) quer = lago ? 'nadando' : 'andando';
+  else if (luga.modo === 'feliz' || st.evento === 'veiculo') quer = lago ? 'boiando_na_agua' : (luga.modo === 'feliz' ? 'danca_da_galinha' : 'comemorando');
+  else if (st.andando) { quer = lago ? 'nadando' : 'andando'; ociosoDesde = t; }
+  else if (luga.falando) quer = lago ? 'boiando_na_agua' : (Math.floor(t / 6) % 2 ? 'discutindo' : 'conversando');
+  else if (lago) quer = 'boiando_na_agua';
+  else { const parado = t - ociosoDesde; quer = parado < 6 ? 'parado' : ['entediado', 'batendo_o_pe', 'parado', 'nao_irritado'][Math.floor(parado / 7) % 4]; }
+  if (quer === 'comemorando' && luga.atual === luga.acoes.comemorando && !luga.atual.isRunning()) quer = 'danca_da_galinha';
+  if (luga.acoes[quer] && luga.atual !== luga.acoes[quer]) toca(quer, .3);
+  if (luga.acoes.andando) luga.acoes.andando.timeScale = 1.25;
+  // vira para onde anda; parado ou falando, vira de frente para a câmera
+  const viraPra = st.andando ? st.dir : 0;
+  let dd = viraPra - luga.obj.rotation.y; while (dd > Math.PI) dd -= 6.283; while (dd < -Math.PI) dd += 6.283;
+  luga.obj.rotation.y += dd * Math.min(1, dt * (st.andando ? 10 : 3));
+  const yAgua = lago ? (st.andando ? -.55 : -.95) : 0;
+  luga.yAgua = (luga.yAgua ?? yAgua) + (yAgua - (luga.yAgua ?? yAgua)) * Math.min(1, dt * 4);
+  luga.obj.position.set(st.x, st.y + luga.yAgua + .02, st.z); luga.z = st.z;
+  sol.position.set(st.x - 6, 14, st.z + 6); sol.target.position.set(st.x, 0, st.z);
+  atualizaPlacarOvos();
+}
+function atualizaCameraOvos(dt, t) {
+  // alta e de frente: dá para ver o Luga, os ovos em volta e o que vem chegando
+  const st = fazenda.st;
+  const perto = luga.falando || luga.modo === 'feliz';
+  if (fazenda.veiculo) { // caminhão/barco chegando: câmera atrás do Luga, olhando a porteira
+    tmp.set(3, 7.5, fazenda.LIM - 12.5); camPos.lerp(tmp, 1 - Math.exp(-dt * 1.5));
+    camAlvo.lerp(tmp.set(0, .5, fazenda.LIM + 1.5), 1 - Math.exp(-dt * 2));
+    camera.position.copy(camPos); camera.lookAt(camAlvo); return;
+  }
+  tmp.set(st.x * .85, perto ? 6.2 : 7.6, st.z + (perto ? 7 : 8.6));
+  if (!camIni) { camPos.copy(tmp); camIni = true; }
+  camPos.lerp(tmp, 1 - Math.exp(-dt * 2.5));
+  camAlvo.lerp(tmp.set(st.x * .95, .9, st.z + .6), 1 - Math.exp(-dt * 4));
+  camera.position.copy(camPos); camera.lookAt(camAlvo);
+  if (camera.fov !== 55) { camera.fov = 55; camera.updateProjectionMatrix(); }
+}
+function eventoFazenda(ev) {
+  if (ev.tipo === 'ovo') { somOvo(); return; }
+  if (ev.tipo === 'plimSuave') { somOvo(true); return; }
+  if (ev.tipo === 'cocorico') { cocorico(); return; }
+  if (ev.tipo === 'fadeIn') { const f = document.getElementById('fade'); f.style.opacity = 1; setTimeout(() => f.style.opacity = 0, 1600); return; }
+  if (ev.tipo === 'roubado') { gesto = 'gesto_bravo'; gestoAte = performance.now() / 1000 + 2.5; }
+  if (ev.tipo === 'carregando') confete();
+  if (sock && somDaFala) sock.emit('evento', ev);
+}
+const placarOvos = document.getElementById('placar');
+let placarOvosTxt = '';
+function atualizaPlacarOvos() {
+  const st = fazenda.st; const lago = st.fase === 'lago';
+  const n = Math.floor(st.contador), pct = Math.min(100, n / st.meta * 100);
+  const txt = `${lago ? '🐚' : '🥚'} ${n} / ${st.meta}|${pct.toFixed(1)}|Dia ${st.dia} · ${lago ? 'Lagoa' : 'Granja'}${st.piloto ? ' · 🤖' : ''}`;
+  if (txt === placarOvosTxt) return; placarOvosTxt = txt;
+  const [a, b, c] = txt.split('|');
+  placarOvos.innerHTML = '<div class="pl-n"></div><div class="pl-barra"><i></i></div><div class="pl-fase"></div>';
+  placarOvos.querySelector('.pl-n').textContent = a; placarOvos.querySelector('i').style.width = b + '%'; placarOvos.querySelector('.pl-fase').textContent = c;
+  placarOvos.style.display = '';
+}
+// número subindo na tela com a foto de quem ajudou ou atrapalhou
+function etiquetaAgrado(p, ef) {
+  const d = document.createElement('div'); d.className = 'etq ' + (ef.tipo === 'ajuda' ? 'bom' : 'mau');
+  if (p.foto) { const im = document.createElement('img'); im.src = p.foto; d.appendChild(im); }
+  const s = document.createElement('span'); s.textContent = (ef.tipo === 'ajuda' ? '+' : '−') + ef.qtd + (fazenda.st.fase === 'lago' ? ' 🐚 ' : ' 🥚 ') + (p.arroba ? '@' + p.arroba : p.nome); d.appendChild(s);
+  d.style.left = (30 + Math.random() * 40) + '%'; palco.appendChild(d); setTimeout(() => d.remove(), 3200);
+}
 function emCorrida() { return JOGO && corrida.estado.fase === 'correndo'; }
 function atualizaLugaJogo(dt, t) {
   const st = corrida.estado;
@@ -149,6 +254,7 @@ function atualizaLuga(dt, t) {
   if (!luga.obj) return;
   luga.mixer.update(dt);
   if (JOGO) return atualizaLugaJogo(dt, t);
+  if (OVOS) return atualizaLugaOvos(dt, t);
   if (luga.modo === 'andar' && !luga.falando) {
     luga.z += dt * .78;
     if (t > luga.prox) { luga.modo = Math.random() < .5 ? 'parado' : 'bravo'; luga.ate = t + 3.5 + Math.random() * 2; toca(luga.modo); }
@@ -198,7 +304,7 @@ function clonaPessoa(rig, clip, alt) {
   m.position.set(-(b2.min.x + b2.max.x) / 2, -b2.min.y, -(b2.min.z + b2.max.z) / 2);
   return { inner, mixer, mats };
 }
-new GLTFLoader().load('models/turma.glb', (g) => {
+if (!OVOS) new GLTFLoader().load('models/turma.glb', (g) => {
   g.scene.updateMatrixWorld(true);
   const kits = TURMA_RIGS.map((nm, k) => {
     const rig = g.scene.getObjectByName(nm); const clip = g.animations.find(a => a.name === 'c' + k + '_andar');
@@ -330,10 +436,16 @@ function bip(freq, dur, tipo = 'sine', vol = .25) {
   if (!somDaFala || !actx || actx.state !== 'running') return;
   try { const t0 = actx.currentTime, o = actx.createOscillator(), g = actx.createGain(); o.type = tipo; o.frequency.setValueAtTime(freq, t0); g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(.001, t0 + dur); o.connect(g); g.connect(actx.destination); o.start(t0); o.stop(t0 + dur + .02); return { o, t0 }; } catch { }
 }
+function somOvo(suave) { const a = bip(suave ? 1500 : 1180, .12, 'sine', suave ? .07 : .14); if (a) a.o.frequency.exponentialRampToValueAtTime(suave ? 2000 : 1760, a.t0 + .1); }
+function cocorico() { if (Math.random() < .5) return; const a = bip(620, .25, 'triangle', .05); if (a) { a.o.frequency.setValueAtTime(820, a.t0 + .08); a.o.frequency.setValueAtTime(560, a.t0 + .16); } }
 function somMoeda(nota) { const a = bip(nota ? 1320 : 990, .09, 'square', .12); if (a) a.o.frequency.setValueAtTime(nota ? 1760 : 1480, a.t0 + .06); }
 function somBatida() { const a = bip(180, .5, 'sawtooth', .3); if (a) a.o.frequency.exponentialRampToValueAtTime(50, a.t0 + .45); }
 function comandoJogo(acao) { if (JOGO) { amplifica(); corrida.comando(acao, luga.z); } }
+addEventListener('keydown', (e) => { if (!OVOS) return; const k = e.key.toLowerCase(); if (k === 'p' && !e.repeat) { fazenda.st.piloto ? fazenda.desligaPiloto('jogador') : fazenda.ligaPiloto(); e.preventDefault(); return; } if (fazenda.tecla(k, true)) { e.preventDefault(); amplifica(); } });
+addEventListener('keyup', (e) => { if (!OVOS) return; if (fazenda.tecla(e.key.toLowerCase(), false)) e.preventDefault(); });
+addEventListener('blur', () => { for (const k of ['w', 'a', 's', 'd']) fazenda.tecla(k, false); });
 addEventListener('keydown', (e) => {
+  if (OVOS) return;
   const k = e.key.toLowerCase();
   if (['arrowleft', 'a'].includes(k)) comandoJogo('esq');
   else if (['arrowright', 'd'].includes(k)) comandoJogo('dir');
@@ -424,7 +536,12 @@ async function proxima() {
   const f = fila.shift();
   const presente = f.tipo === 'presente';
   mostraBalao(f);
-  if (presente && emCorrida()) {
+  if (OVOS) {
+    if (presente) { luga.modo = f.efeito === 'atrapalha' ? 'andar' : 'feliz'; if (f.efeito !== 'atrapalha') confete(); else { gesto = 'gesto_bravo'; gestoAte = performance.now() / 1000 + 2.5; } }
+    luga.falando = f.tipo !== 'monologo' || !fazenda.st.andando;
+    await Promise.all([tocarAudio(f.resposta, f.audio), new Promise(r => setTimeout(r, presente ? 4000 : Math.max(1800, (f.pergunta || '').length * 70)))]);
+    luga.falando = false; luga.modo = 'andar';
+  } else if (presente && emCorrida()) {
     // correndo: comemora sem parar de correr
     confete(); luga.falando = true;
     await Promise.all([tocarAudio(f.resposta, f.audio), new Promise(r => setTimeout(r, 4000))]);
@@ -471,10 +588,17 @@ function iniciar(teste) {
   amplifica(); ligaMusica();
   if (!window.io) { status('Sem servidor: abrindo só o cenário'); return; }
   sock = window.io();
-  sock.on('connect', () => sock.emit('iniciar', { usuario, voz, teste }));
+  sock.on('connect', () => sock.emit('iniciar', { usuario, voz, teste, modo: MODO }));
   sock.on('status', (s) => status(s.texto, s.ok));
   sock.on('papel', (p) => { somDaFala = !!p.voz; if (somDaFala) ligaMusica(); else musica.pause(); });
-  sock.on('controle', (acao) => comandoJogo(acao));
+  sock.on('controle', (acao) => {
+    if (!OVOS) return comandoJogo(acao);
+    const [k, estado] = String(acao).split(':');
+    if (k === 'piloto') { fazenda.st.piloto ? fazenda.desligaPiloto('jogador') : fazenda.ligaPiloto(); return; }
+    const tecla = { cima: 'w', baixo: 's', esq: 'a', dir: 'd', pulo: ' ', pular: ' ' }[k]; if (tecla) fazenda.tecla(tecla, estado !== 'solta');
+  });
+  // agrado chegou: efeito na hora (ovos do céu ou raposa)
+  sock.on('presente', (p) => { if (!OVOS || !p.efeito) return; fazenda.aplicaAgrado(p.efeito); etiquetaAgrado(p, p.efeito); });
   sock.on('fala', (f) => { f.onDone = () => sock.emit('tocou', f.id); recebeFala(f); });
   if (teste) {
     const b = document.getElementById('testes'); b.style.display = 'flex';
@@ -482,6 +606,11 @@ function iniciar(teste) {
     b.querySelector('[data-t=p]').onclick = () => sock.emit('testePresente', 1);
     b.querySelector('[data-t=g]').onclick = () => sock.emit('testePresente', 50);
     for (const a of ['esq', 'pular', 'dir']) b.querySelector(`[data-t=${a}]`).onclick = () => comandoJogo(a);
+    if (OVOS) {
+      b.querySelector('[data-t=esq]').textContent = 'Raposa'; b.querySelector('[data-t=esq]').onclick = () => sock.emit('testePresente', 1, 'rosquinha');
+      b.querySelector('[data-t=pular]').textContent = 'Piloto'; b.querySelector('[data-t=pular]').onclick = () => (fazenda.st.piloto ? fazenda.desligaPiloto('jogador') : fazenda.ligaPiloto());
+      b.querySelector('[data-t=dir]').textContent = '+1000'; b.querySelector('[data-t=dir]').onclick = () => { fazenda.st.contador = Math.max(fazenda.st.contador, META - 3); };
+    }
   }
 }
 document.getElementById('in-user').value = CFG.usuario;

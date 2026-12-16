@@ -14,13 +14,14 @@ Quando recebe um agrado, muda a cara: pula, dança e conta os planos de rico (te
    - `EULER_API_KEY`: chave da Euler (conexão com a live).
 4. Espere o deploy terminar e abra o endereço que o Render mostrar.
 
-## Modo jogo: Luga atrás do dinheiro (padrão)
-- O Luga corre pela rua na direção da câmera, com o cobrador de boleto atrás dele.
-- Você joga: muda de faixa e pula para pegar moedas e desviar de buraco, poça, cone, tábua, lixeira, cachorro, carrinho de mão e placa.
-- Controle pelo celular: abra `https://SEU-ENDERECO.onrender.com/controle.html` (botões PULAR/JOGAR, ◀ e ▶).
-- Ou pelo teclado do PC (setas, A/D, espaço) com a janela do jogo selecionada.
-- Enquanto você joga, ele responde o chat e comenta o jogo (quando bate, recorde, 50/100/200 moedas).
-- Para voltar ao modo só andando: acrescente `&modo=passeio` no link.
+## Jogo dos ovos (padrão)
+- Granja com galinhas, vacas, jumento, alpaca e flores. O Luga cata os ovos que as galinhas botam e põe na cesta.
+- Teclado do PC (janela do jogo selecionada): **W** frente · **S** trás · **A** esquerda · **D** direita · **Espaço** pula · **P** liga/desliga o piloto automático.
+- Piloto automático: o Luga cata sozinho; desliga sozinho em 10 minutos ou quando você aperta qualquer tecla de andar.
+- A cada 1000 ovos o caminhão vem buscar e o cenário muda para a lagoa (ele nadando e catando conchas); depois de 1000 conchas o barco vem e volta para a granja do dia seguinte.
+- O chat mexe na cesta sem nada escrito na tela: rosa põe 10, capivara põe 100; GG e rosquinha soltam a raposa, que rouba 10 ou 100. Outros agrados também ajudam.
+- Controle pelo celular: `https://SEU-ENDERECO.onrender.com/controle.html` (segure as setas para andar).
+- Outros modos: `&modo=corrida` (Luga atrás do dinheiro) e `&modo=passeio` (andando na cidade).
 
 ## Como usar
 

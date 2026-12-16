@@ -38,7 +38,17 @@
   .b-linha span { flex: 1; min-width: 0; font-size: calc(var(--b) * 5.4); color: #b4541b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .b-linha img.p { height: calc(var(--b) * 10); width: auto; }
   .b-linha b { font: 900 calc(var(--b) * 6) 'Segoe UI', sans-serif; color: #c2410c; }
-  #placar { position: absolute; z-index: 3; left: 50%; bottom: calc(var(--u) * 5); transform: translateX(-50%); font: 900 calc(var(--u) * 4.6) 'Arial Black', Arial, sans-serif; color: #fff; background: rgba(27,27,27,.55); padding: calc(var(--u) * .8) calc(var(--u) * 3); border-radius: calc(var(--u) * 3); white-space: nowrap; text-shadow: 0 2px 0 #000; pointer-events: none; }
+  #placar { position: absolute; z-index: 3; right: calc(var(--u) * 3); top: 13%; font: 900 calc(var(--u) * 4.6) 'Arial Black', Arial, sans-serif; color: #fff; background: rgba(27,27,27,.55); padding: calc(var(--u) * .8) calc(var(--u) * 3); border-radius: calc(var(--u) * 3); white-space: nowrap; text-shadow: 0 2px 0 #000; pointer-events: none; }
+  #placar .pl-n { font-size: calc(var(--u) * 5); }
+  #placar .pl-barra { width: calc(var(--u) * 30); height: calc(var(--u) * 1.6); background: rgba(255,255,255,.25); border-radius: 99px; overflow: hidden; margin: calc(var(--u) * .6) auto; }
+  #placar .pl-barra i { display: block; height: 100%; background: linear-gradient(90deg, #ffd166, #fca311); border-radius: 99px; transition: width .4s; }
+  #placar .pl-fase { font: 700 calc(var(--u) * 2.8) 'Segoe UI', Arial, sans-serif; opacity: .9; }
+  #placar { text-align: center; }
+  .etq { position: absolute; z-index: 5; top: 62%; display: flex; align-items: center; gap: calc(var(--u) * 1.2); padding: calc(var(--u) * .6) calc(var(--u) * 2) calc(var(--u) * .6) calc(var(--u) * .6); border-radius: 99px; font: 900 calc(var(--u) * 3.8) 'Arial Black', Arial, sans-serif; color: #fff; text-shadow: 0 2px 0 #000; pointer-events: none; animation: sobe 3.2s ease-out forwards; white-space: nowrap; transform: translateX(-50%); }
+  .etq.bom { background: rgba(22,128,61,.85); } .etq.mau { background: rgba(185,28,28,.85); }
+  .etq img { width: calc(var(--u) * 7); height: calc(var(--u) * 7); border-radius: 50%; border: 2px solid #fff; object-fit: cover; }
+  @keyframes sobe { 0% { opacity: 0; margin-top: 0; } 10% { opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; margin-top: calc(var(--u) * -30); } }
+  #fade { position: absolute; inset: 0; z-index: 7; background: #fff; opacity: 0; pointer-events: none; transition: opacity .8s; }
   #status { position: absolute; bottom: calc(var(--u) * 2); left: calc(var(--u) * 2); color: #fff; font: 600 calc(var(--u) * 2.4) Arial; background: rgba(0,0,0,.55); padding: 5px 9px; border-radius: 8px; transition: opacity 1s; z-index: 4; }
   #status.ok { color: #86efac; }
   #testes { position: absolute; left: 50%; bottom: calc(var(--u) * 9); transform: translateX(-50%); z-index: 6; display: none; flex-wrap: wrap; gap: calc(var(--u) * 1.5); justify-content: center; width: 92%; }
@@ -62,6 +72,7 @@
   <div id="placa-luga"><b>Luga, o ovo arrogante</b><span>Fale com ele</span></div>
   <div id="balao"><div class="b-topo"><img id="b-foto" alt=""><span id="b-nome"></span></div><div id="b-perg"></div><div id="b-lista"></div></div>
   <div id="placar" style="display:none"></div>
+  <div id="fade"></div>
   <div id="testes"><button data-t="c">Comentário</button><button data-t="p">Agrado</button><button data-t="g">Agrado grande</button><button data-t="esq">◀</button><button data-t="pular">▲</button><button data-t="dir">▶</button></div>
   <div id="status"></div>
 </div>
