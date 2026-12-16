@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Controle do Luga</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #1d2a33; color: #fff; font-family: 'Arial Black', Arial, sans-serif; touch-action: manipulation; user-select: none; -webkit-user-select: none; overflow: hidden; }
+  body { display: grid; grid-template-rows: auto 1fr 1fr; gap: 10px; padding: 10px; box-sizing: border-box; }
+  #topo { text-align: center; font-size: 15px; color: #fbbf24; }
+  #topo small { display: block; font: 600 12px Arial; color: #9fb3c2; margin-top: 2px; }
+  button { font: 900 54px 'Arial Black', Arial; border: 4px solid #000; border-radius: 22px; color: #1b1b1b; box-shadow: 0 6px 0 #000; -webkit-tap-highlight-color: transparent; }
+  button:active, button.on { transform: translateY(5px); box-shadow: 0 1px 0 #000; }
+  #pular { background: #fde68a; }
+  .lados { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  #esq, #dir { background: #7dd3fc; }
+</style>
+</head>
+<body>
+  <div id="topo">CONTROLE DO LUGA<small id="st">conectando…</small></div>
+  <button id="pular">▲ PULAR / JOGAR</button>
+  <div class="lados"><button id="esq">◀</button><button id="dir">▶</button></div>
+<script src="/socket.io/socket.io.js"></script>
+<script>
+{
+  const st = document.getElementById('st');
+  const sock = io();
+  sock.on('connect', () => { st.textContent = 'conectado · toque PULAR para começar'; });
+  sock.on('disconnect', () => { st.textContent = 'sem conexão… tentando de novo'; });
+  const manda = (a, el) => { sock.emit('controle', a); if (navigator.vibrate) navigator.vibrate(15); el.classList.add('on'); setTimeout(() => el.classList.remove('on'), 120); };
+  for (const [id, a] of [['pular', 'pular'], ['esq', 'esq'], ['dir', 'dir']]) {
+    const el = document.getElementById(id);
+    el.addEventListener('touchstart', (e) => { e.preventDefault(); manda(a, el); }, { passive: false });
+    el.addEventListener('mousedown', () => manda(a, el));
+  }
+  addEventListener('keydown', (e) => {
+    const k = e.key.toLowerCase();
+    if (['arrowleft', 'a'].includes(k)) manda('esq', document.getElementById('esq'));
+    else if (['arrowright', 'd'].includes(k)) manda('dir', document.getElementById('dir'));
+    else if (['arrowup', 'w', ' '].includes(k)) manda('pular', document.getElementById('pular'));
+  });
+}
+</script>
+</body>
+</html>

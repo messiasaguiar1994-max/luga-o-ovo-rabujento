@@ -15,7 +15,7 @@ const FISH_MODEL = process.env.FISH_MODEL || 's2.1-pro-free';
 const FISH_VOICE_ID = process.env.FISH_VOICE_ID || '';
 const EDGE_VOICE = process.env.EDGE_VOICE || 'pt-BR-AntonioNeural';
 const EULER_API_KEY = process.env.EULER_API_KEY || '';
-const MONOLOGO_SEG = Number(process.env.MONOLOGO_SEG || 10); // segundos de silêncio até ele resmungar sozinho (0 desliga)
+const MONOLOGO_SEG = Number(process.env.MONOLOGO_SEG || 25); // segundos de silêncio até ele resmungar sozinho (0 desliga)
 
 // ---------------- log (para ver de fora o que aconteceu): /estado
 const LOGS = [];
@@ -118,6 +118,7 @@ async function chamaIA(pedido, max = 120) {
 async function resposta(it) {
   const n = limpaNome(it.nome);
   if (it.tipo === 'monologo') return daPilha('mono', MONOLOGOS);
+  if (it.tipo === 'jogo') return it.texto;
   if (it.tipo === 'comentario') {
     if (RE_CUIDADO.test(it.texto)) return `${n}, agora falando sério: você importa, viu? Procura alguém de confiança ou liga pro CVV, no 188. É de graça, a qualquer hora. Se cuida.`;
     if (RE_SALVE.test(it.texto)) return daPilha('salve', RECUSA_SALVE)(n);
@@ -215,6 +216,36 @@ const RECUSA_SALVE = [
   (n) => `${n}, eu não mando oi pra ninguém. Tem muito gaiato querendo fazer o velho passar vergonha.`,
   (n) => `Manda você, ${n}. O celular é seu e a boca também.`,
 ];
+// falas do Luga sobre o próprio jogo (prontas: não gastam IA; a voz fica guardada)
+const JOGO_FALAS = {
+  comecou: ['Lá vou eu atrás do dinheiro. Sai da frente!', 'Corre, Luga, que o cobrador tá vindo!', 'Bora juntar moeda que a padaria não perdoa!', 'Segura que o velho vai correr! Faz tempo que eu não corro, desde o último boleto.', 'Vamos lá. Hoje eu fico rico ou morro cansado.'],
+  bateu: {
+    buraco: ['Pronto, caí no buraco. A prefeitura não conserta e eu que pago o pato.', 'Buraco de novo! Essa rua tem mais buraco que a minha conta bancária.'],
+    poca: ['Molhei o sapato! Era o único sapato bom que eu tinha.', 'Caí na poça! Agora tô pobre e molhado.'],
+    cone: ['Quem botou esse cone aqui? Eu tava quase rico!', 'Tropecei no cone. Até o cone tá contra mim.'],
+    tabua: ['Bati a canela na tábua! Ai, minha canela de ovo!', 'Essa tábua apareceu do nada, criatura!'],
+    lixeira: ['Bati de cara na lixeira. Pelo menos achei uma moeda lá dentro. Não, não achei.', 'Lixeira no meio da rua? Só no meu bairro mesmo.'],
+    cachorro: ['Esse cachorro de novo! Ele também deve dinheiro pro cobrador.', 'Sai, cachorro! Eu não tenho nem pão, quanto mais osso!'],
+    carrinho: ['Atropelado por um carrinho de mão. Que fim de carreira.', 'Bati no carrinho. O dono vai querer que eu pague, e eu não tenho!'],
+    placa: ['A placa dizia cuidado. Eu não li porque o óculos é do meu pai.', 'Bati na placa! Quem lê placa hoje em dia?'],
+    _: ['Pronto. O cobrador me pegou. Era só o que faltava.', 'Perdi tudo de novo. A história da minha vida.', 'Tá vendo? É por isso que eu não corro. Correr é coisa de quem tem dinheiro pra remédio.', 'Ai, minha coluna! Foi o cobrador que empurrou, eu vi!'],
+  },
+  recorde: (n) => [`Recorde! ${n} moedas! Nunca vi tanto dinheiro junto na minha vida!`, `${n} moedas! É o novo recorde! Os véi do dominó vão morrer de inveja!`, `Recorde de ${n} moedas! Hoje o velho janta fora!`],
+  marco: { 50: ['Cinquenta moedinhas! Já dá pra um pão com manteiga!', 'Cinquenta! Tô ficando rico, devagarinho!'], 100: ['Cem moedas! Já dá pra pagar o fiado da padaria!', 'Cem! Segura que o velho tá rico!'], 200: ['Duzentas moedas! Vou comprar uma dentadura nova!', 'Duzentas! Nunca fui tão rico na vida!'], 300: ['Trezentas! Tô quase comprando uma cabra!'], 500: ['Quinhentas moedas! Agora eu compro o terreno!'], 1000: ['Mil moedas! Sou milionário! Quase!'] },
+};
+let ultimaFalaJogo = 0;
+function falaDoJogo(ev) {
+  const agora = Date.now();
+  if (ev.tipo === 'comecou') { if (agora - ultimaFalaJogo < 20000) return null; return daPilha('jogoComeca', JOGO_FALAS.comecou); }
+  if (ev.tipo === 'bateu') {
+    const n = Math.max(0, Number(ev.moedas) || 0);
+    if (ev.recorde && n >= 10) return daPilha('jogoRecorde', JOGO_FALAS.recorde(n));
+    const lista = JOGO_FALAS.bateu[ev.nome] && Math.random() < .7 ? JOGO_FALAS.bateu[ev.nome] : JOGO_FALAS.bateu._;
+    return daPilha('jogoBateu' + (lista === JOGO_FALAS.bateu._ ? '_' : ev.nome), lista);
+  }
+  if (ev.tipo === 'marco') { const l = JOGO_FALAS.marco[ev.valor]; return l ? daPilha('jogoMarco' + ev.valor, l) : null; }
+  return null;
+}
 const MONOLOGOS = [
   'Pão a um real e cinquenta. No meu tempo, com isso eu comprava a padaria.',
   'Aposentadoria caiu ontem. Hoje já não tem mais nada. Rápido que nem o vento.',
@@ -325,6 +356,7 @@ async function gerarAudio(texto, feliz, guardar) {
 const sessao = { fila: [], ocupado: false, pendentes: 0, ultimaFala: Date.now(), ultimoTocou: 0, ultimaChegada: 0, voz: FISH_VOICE_ID, recentes: [], agrados: [], vistos: new Map(), respondidos: new Map(), ultimoErro: '' };
 function enfileira(item) {
   item.t = Date.now();
+  if (item.tipo === 'jogo') { sessao.fila = sessao.fila.filter(i => i.tipo !== 'jogo'); sessao.fila.unshift(item); processa(); return; } // comentário do jogo vai na frente
   sessao.fila.push(item);
   const agora = Date.now();
   // presentes primeiro (o maior antes), depois comentários (só os de até 4 min, no máximo 12)
@@ -336,6 +368,7 @@ function enfileira(item) {
 let vezDe = 'presente';
 const recenteResp = (i) => Date.now() - (sessao.respondidos.get(i.nome) || 0) < 60e3;
 function pegaGrupo() {
+  if (sessao.fila[0] && sessao.fila[0].tipo === 'jogo') return { tipo: 'um', itens: [sessao.fila.shift()] };
   // alterna: um grupo de agradecimentos (até 3 pessoas de uma vez) e um grupo de comentários (até 3)
   const temPres = sessao.fila.some(i => i.tipo === 'presente'), temCom = sessao.fila.some(i => i.tipo === 'comentario');
   let tipo = vezDe;
@@ -415,7 +448,7 @@ async function processa() {
       let txt = semPresente(await resposta(it)).slice(0, 300);
       if (it.tipo === 'comentario') txt = variaComeco(txt);
       if (!txt) throw new Error('resposta vazia');
-      const { audio, qual } = await gerarAudio(txt, false, it.tipo === 'monologo');
+      const { audio, qual } = await gerarAudio(txt, false, it.tipo === 'monologo' || (it.tipo === 'jogo' && !/\d/.test(txt)));
       if (it.tipo === 'comentario') anotaComentario(it, txt);
       console.log('Fala enviada: [' + it.tipo + ']', it.nome, '|', txt.slice(0, 70), '| voz:', qual);
       emiteFala(it, txt, audio);
@@ -578,6 +611,16 @@ io.on('connection', (s) => {
     enfileira({ tipo: 'presente', nome: 'teste_' + Math.floor(Math.random() * 900 + 100), foto: '', giftImg: null, qtd: q, valor: q, tamanho: q >= 30 ? 'grande' : 'pequeno' });
   });
   s.on('log', (t) => console.log('Tela do jogo:', String(t).slice(0, 200)));
+  // controle do jogo pelo celular: repassa para as telas do jogo
+  s.on('controle', (acao) => { if (['esq', 'dir', 'pular'].includes(acao)) io.emit('controle', acao); });
+  // a tela do jogo conta o que aconteceu (bateu, recorde...) e o Luga comenta
+  s.on('evento', (ev) => {
+    if (telaVoz && s.id !== telaVoz) return;
+    if (!ev || typeof ev !== 'object') return;
+    const txt = falaDoJogo(ev); if (!txt) return;
+    ultimaFalaJogo = Date.now();
+    enfileira({ tipo: 'jogo', nome: '', texto: txt });
+  });
   s.on('tocou', () => {
     if (telaVoz && s.id !== telaVoz) return;
     sessao.pendentes = Math.max(0, sessao.pendentes - 1); sessao.ultimoTocou = Date.now(); processa();

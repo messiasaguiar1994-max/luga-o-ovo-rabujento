@@ -38,6 +38,7 @@
   .b-linha span { flex: 1; min-width: 0; font-size: calc(var(--b) * 5.4); color: #b4541b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .b-linha img.p { height: calc(var(--b) * 10); width: auto; }
   .b-linha b { font: 900 calc(var(--b) * 6) 'Segoe UI', sans-serif; color: #c2410c; }
+  #placar { position: absolute; z-index: 3; left: 50%; bottom: calc(var(--u) * 5); transform: translateX(-50%); font: 900 calc(var(--u) * 4.6) 'Arial Black', Arial, sans-serif; color: #fff; background: rgba(27,27,27,.55); padding: calc(var(--u) * .8) calc(var(--u) * 3); border-radius: calc(var(--u) * 3); white-space: nowrap; text-shadow: 0 2px 0 #000; pointer-events: none; }
   #status { position: absolute; bottom: calc(var(--u) * 2); left: calc(var(--u) * 2); color: #fff; font: 600 calc(var(--u) * 2.4) Arial; background: rgba(0,0,0,.55); padding: 5px 9px; border-radius: 8px; transition: opacity 1s; z-index: 4; }
   #status.ok { color: #86efac; }
   #testes { position: absolute; left: 50%; bottom: calc(var(--u) * 9); transform: translateX(-50%); z-index: 6; display: none; flex-wrap: wrap; gap: calc(var(--u) * 1.5); justify-content: center; width: 92%; }
@@ -60,7 +61,8 @@
   <div id="cena"></div>
   <div id="placa-luga"><b>Luga, o ovo arrogante</b><span>Fale com ele</span></div>
   <div id="balao"><div class="b-topo"><img id="b-foto" alt=""><span id="b-nome"></span></div><div id="b-perg"></div><div id="b-lista"></div></div>
-  <div id="testes"><button data-t="c">Comentário</button><button data-t="p">Agrado</button><button data-t="g">Agrado grande</button></div>
+  <div id="placar" style="display:none"></div>
+  <div id="testes"><button data-t="c">Comentário</button><button data-t="p">Agrado</button><button data-t="g">Agrado grande</button><button data-t="esq">◀</button><button data-t="pular">▲</button><button data-t="dir">▶</button></div>
   <div id="status"></div>
 </div>
 <div id="carregando">Carregando o Luga…</div>

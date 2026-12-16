@@ -4,12 +4,14 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { montaTrecho, montaCeu, montaPassaros, montaCarros, TRECHO, CALCADA_X } from './cidade.js';
+import { criarCorrida, FAIXAS } from './corrida.js';
 
 // ---------------- configuração (link > o que ficou salvo)
 const qs = new URLSearchParams(location.search);
 let salvo = {}; try { salvo = JSON.parse(localStorage.getItem('luga') || '{}'); } catch { }
 const CFG = { usuario: (qs.get('user') || salvo.usuario || '').replace(/^@/, ''), voz: qs.get('voz') || salvo.voz || '', auto: qs.get('auto') === '1' };
 const GANHO = Math.max(.2, Math.min(5, parseFloat(qs.get('volume') || '2.2')));
+const JOGO = qs.get('modo') !== 'passeio'; // modo jogo (corrida atrás do dinheiro); ?modo=passeio = só andando
 
 // ---------------- tela vertical 9:16
 const palco = document.getElementById('palco');
@@ -40,7 +42,8 @@ scene.add(sol, sol.target);
 { const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), .04).texture; scene.environmentIntensity = .35; pm.dispose(); }
 const ceu = montaCeu(scene);
 const passaros = montaPassaros(scene);
-const carros = montaCarros(scene);
+const carros = JOGO ? { atualiza() { } } : montaCarros(scene); // no jogo a rua é a pista
+const corrida = criarCorrida(scene);
 
 // ---------------- rua infinita: trechos na frente são criados, os de trás são apagados
 const trechos = new Map();
@@ -85,7 +88,18 @@ const FALA_CAM = { dx: -.7, dy: 1.45, dz: 4.4, ly: 1.3 };
 let angulo = 0, trocaAngulo = 10;
 const camPos = new THREE.Vector3(), camAlvo = new THREE.Vector3(), tmp = new THREE.Vector3();
 let camIni = false;
+function atualizaCameraJogo(dt, t) {
+  // alta e de frente: o Luga corre na direção da câmera e os obstáculos vêm de baixo da tela até ele
+  const x = corrida.estado.x;
+  tmp.set(x * .4, 5.0, luga.z + 9.6);
+  if (!camIni) { camPos.copy(tmp); camIni = true; }
+  camPos.lerp(tmp, 1 - Math.exp(-dt * 5));
+  camAlvo.set(x * .35, .8, luga.z + 3.6);
+  camera.position.copy(camPos); camera.lookAt(camAlvo);
+  if (camera.fov !== 62) { camera.fov = 62; camera.updateProjectionMatrix(); }
+}
 function atualizaCamera(dt, t) {
+  if (JOGO) return atualizaCameraJogo(dt, t);
   if (t > trocaAngulo) { angulo = (angulo + 1 + Math.floor(Math.random() * (ANGULOS.length - 1))) % ANGULOS.length; trocaAngulo = t + 9 + Math.random() * 6; }
   const a = luga.falando || luga.modo === 'feliz' ? FALA_CAM : ANGULOS[angulo];
   const balanço = Math.sin(t * .23) * .15;
@@ -97,9 +111,44 @@ function atualizaCamera(dt, t) {
 }
 
 // ---------------- comportamento: anda, para de vez em quando, fala, comemora
+function emCorrida() { return JOGO && corrida.estado.fase === 'correndo'; }
+function atualizaLugaJogo(dt, t) {
+  const st = corrida.estado;
+  corrida.atualiza(dt, t);
+  if (st.fase === 'correndo') {
+    if (luga.atual !== luga.acoes.andar) toca('andar', .15);
+    luga.acoes.andar.timeScale = 1.7 + (st.vel - 4.2) * .2;
+    luga.z = st.z;
+    luga.obj.position.set(st.x, .16 + st.y, st.z);
+    luga.obj.rotation.x = st.y > 0 ? -.15 : 0;
+  } else {
+    if (luga.acoes.andar) luga.acoes.andar.timeScale = 1;
+    luga.obj.rotation.x = 0;
+    if (!luga.falando && luga.modo !== 'feliz' && luga.modo !== 'fechaCara') {
+      if (st.fase === 'caiu' && performance.now() - st.caiuEm < 3000) { if (luga.atual !== luga.acoes.bravo) toca('bravo', .2); }
+      else { // esperando o jogador: anda devagar pelo meio da rua resmungando
+        if (luga.atual !== luga.acoes.andar) toca('andar');
+        luga.z += dt * .78;
+      }
+    } else if (luga.modo === 'fechaCara' && t > luga.ate) luga.modo = 'andar';
+    st.x += (0 - st.x) * Math.min(1, dt * 2); st.z = luga.z;
+    luga.obj.position.set(st.x, .16, luga.z);
+  }
+  luga.obj.rotation.y += (0 - luga.obj.rotation.y) * Math.min(1, dt * 6);
+  sol.position.set(st.x - 6, 14, luga.z + 4); sol.target.position.set(st.x, 0, luga.z);
+  // eventos do jogo: som da moeda, placar e falas do Luga
+  while (st.eventos.length) {
+    const ev = st.eventos.shift();
+    if (ev.tipo === 'moeda') { somMoeda(ev.valor > 1); continue; }
+    if (ev.tipo === 'bateu') { somBatida(); confeteOff(); }
+    if (sock && somDaFala) sock.emit('evento', ev);
+  }
+  atualizaPlacar();
+}
 function atualizaLuga(dt, t) {
   if (!luga.obj) return;
   luga.mixer.update(dt);
+  if (JOGO) return atualizaLugaJogo(dt, t);
   if (luga.modo === 'andar' && !luga.falando) {
     luga.z += dt * .78;
     if (t > luga.prox) { luga.modo = Math.random() < .5 ? 'parado' : 'bravo'; luga.ate = t + 3.5 + Math.random() * 2; toca(luga.modo); }
@@ -135,6 +184,7 @@ function mexeQueixo(dt, t) {
 const TURMA_RIGS = ['rig_CharRoot', 'rig_CharRoot003', 'rig_CharRoot004', 'rig_CharRoot001', 'rig_CharRoot006', 'rig_CharRoot002', 'rig_CharRoot007', 'rig_CharRoot005'];
 const TURMA_ALT = [1.68, 1.78, 1.8, 1.7, 1.25, 1.82, 1.72, 1.66];
 const pedestres = [];
+let cobrador = null;
 function clonaPessoa(rig, clip, alt) {
   const m = cloneSkinned(rig);
   rig.matrixWorld.decompose(m.position, m.quaternion, m.scale); m.position.set(0, 0, 0);
@@ -154,6 +204,14 @@ new GLTFLoader().load('models/turma.glb', (g) => {
     const rig = g.scene.getObjectByName(nm); const clip = g.animations.find(a => a.name === 'c' + k + '_andar');
     return rig && clip && TURMA_ALT[k] >= 1.4 ? { rig, clip, alt: TURMA_ALT[k] } : null;
   }).filter(Boolean);
+  if (JOGO && kits[1]) {
+    const pe = clonaPessoa(kits[1].rig, kits[1].clip, 1.78);
+    const h = new THREE.Group(); h.add(pe.inner); scene.add(h);
+    // prancheta de cobrança na mão
+    const pr = new THREE.Mesh(new THREE.BoxGeometry(.32, .42, .03), new THREE.MeshStandardMaterial({ color: 0xf5f0e0 })); pr.position.set(.32, 1.05, .25); h.add(pr);
+    const tx = new THREE.Mesh(new THREE.BoxGeometry(.24, .05, .035), new THREE.MeshStandardMaterial({ color: 0xd62828 })); tx.position.set(.32, 1.18, .25); h.add(tx);
+    cobrador = { obj: h, mixer: pe.mixer, z: luga.z - 6 };
+  }
   kits.forEach((kit, k) => {
     const pe = clonaPessoa(kit.rig, kit.clip, kit.alt);
     const holder = new THREE.Group(); holder.add(pe.inner); scene.add(holder);
@@ -164,7 +222,18 @@ new GLTFLoader().load('models/turma.glb', (g) => {
     pedestres.push(p);
   });
 }, undefined, (e) => relata('pedestres: ' + e.message));
+function atualizaCobrador(dt) {
+  if (!cobrador) return;
+  const st = corrida.estado;
+  let alvoZ = luga.z - 5.5, vel = 1;
+  if (st.fase === 'correndo') { alvoZ = luga.z - 4.2 - Math.sin(performance.now() / 1300) * .8; vel = 1.6; }
+  else if (st.fase === 'caiu') { alvoZ = luga.z - 1.1; vel = .8; } // alcançou o Luga
+  cobrador.z += (alvoZ - cobrador.z) * Math.min(1, dt * 2.5);
+  cobrador.mixer.timeScale = vel; cobrador.mixer.update(dt);
+  cobrador.obj.position.set(st.x * .6, .02, cobrador.z);
+}
 function atualizaPedestres(dt) {
+  atualizaCobrador(dt);
   for (const p of pedestres) {
     p.mixer.update(dt);
     p.z += p.dir * p.vel * dt;
@@ -221,7 +290,7 @@ let pw = 0, ph = 0;
 function posicionaBalao() {
   if (!luga.obj) return;
   // placa "Luga, o ovo arrogante" bem no alto da tela, acompanhando o Luga para os lados
-  v3.set(CALCADA_X, 1.95, luga.z).project(camera);
+  v3.set(luga.obj.position.x, luga.obj.position.y + 1.8, luga.z).project(camera);
   const lx = (v3.x * .5 + .5) * SW, cabeca = (-v3.y * .5 + .5) * SH;
   if (!pw) { pw = placa.offsetWidth; ph = placa.offsetHeight; }
   const px = Math.max(pw / 2 + 6, Math.min(SW - pw / 2 - 6, lx)), pTopo = SH * .05;
@@ -246,6 +315,38 @@ function confete() {
     palco.appendChild(c); setTimeout(() => c.remove(), 2800);
   }
 }
+
+// ---------------- placar, sons do jogo e comandos (teclado, toque na tela e celular)
+const placar = document.getElementById('placar');
+let placarTxt = '';
+function atualizaPlacar() {
+  if (!JOGO) return;
+  const st = corrida.estado;
+  const t = st.fase === 'esperando' ? '' : `🪙 ${st.moedas}` + (st.recorde ? `  ·  Recorde ${st.recorde}` : '');
+  if (t !== placarTxt) { placarTxt = t; placar.textContent = t; placar.style.display = t ? '' : 'none'; }
+}
+function confeteOff() { }
+function bip(freq, dur, tipo = 'sine', vol = .25) {
+  if (!somDaFala || !actx || actx.state !== 'running') return;
+  try { const t0 = actx.currentTime, o = actx.createOscillator(), g = actx.createGain(); o.type = tipo; o.frequency.setValueAtTime(freq, t0); g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(.001, t0 + dur); o.connect(g); g.connect(actx.destination); o.start(t0); o.stop(t0 + dur + .02); return { o, t0 }; } catch { }
+}
+function somMoeda(nota) { const a = bip(nota ? 1320 : 990, .09, 'square', .12); if (a) a.o.frequency.setValueAtTime(nota ? 1760 : 1480, a.t0 + .06); }
+function somBatida() { const a = bip(180, .5, 'sawtooth', .3); if (a) a.o.frequency.exponentialRampToValueAtTime(50, a.t0 + .45); }
+function comandoJogo(acao) { if (JOGO) { amplifica(); corrida.comando(acao, luga.z); } }
+addEventListener('keydown', (e) => {
+  const k = e.key.toLowerCase();
+  if (['arrowleft', 'a'].includes(k)) comandoJogo('esq');
+  else if (['arrowright', 'd'].includes(k)) comandoJogo('dir');
+  else if (['arrowup', 'w', ' ', 'enter'].includes(k)) comandoJogo('pular');
+  else return;
+  e.preventDefault();
+});
+let toque0 = null;
+palco.addEventListener('touchstart', (e) => { toque0 = e.touches[0]; }, { passive: true });
+palco.addEventListener('touchend', (e) => {
+  if (!toque0) return; const t = e.changedTouches[0], dx = t.clientX - toque0.clientX, dy = t.clientY - toque0.clientY; toque0 = null;
+  if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) comandoJogo(dx < 0 ? 'esq' : 'dir'); else comandoJogo('pular');
+}, { passive: true });
 
 // ---------------- som
 const audioEl = new Audio(); audioEl.crossOrigin = 'anonymous';
@@ -314,6 +415,7 @@ async function tocarAudio(texto, url) {
 // ---------------- fila de falas (o servidor manda; esta tela toca e avisa quando terminou)
 const fila = []; let tocando = false; const vistas = new Set();
 function recebeFala(f) { if (vistas.has(f.id)) return; vistas.add(f.id); if (vistas.size > 300) vistas.clear();
+  if (f.tipo === 'jogo') { for (let i = fila.length - 1; i >= 0; i--) if (fila[i].tipo === 'jogo') { const m = fila.splice(i, 1)[0]; if (m.onDone) m.onDone(); } fila.unshift(f); proxima(); return; }
   if (f.tipo !== 'monologo') for (let i = fila.length - 1; i >= 0; i--) if (fila[i].tipo === 'monologo') { const m = fila.splice(i, 1)[0]; if (m.onDone) m.onDone(); } /* quem comentou passa na frente do resmungo */
   fila.push(f); proxima(); } // a ordem (3 agrados, 2 comentários) já vem certa do servidor
 async function proxima() {
@@ -322,7 +424,12 @@ async function proxima() {
   const f = fila.shift();
   const presente = f.tipo === 'presente';
   mostraBalao(f);
-  if (presente) {
+  if (presente && emCorrida()) {
+    // correndo: comemora sem parar de correr
+    confete(); luga.falando = true;
+    await Promise.all([tocarAudio(f.resposta, f.audio), new Promise(r => setTimeout(r, 4000))]);
+    luga.falando = false;
+  } else if (presente) {
     // muda o semblante: pulinho de alegria, confete e dança enquanto fala
     luga.modo = 'feliz'; luga.falando = true; toca('feliz', .2); confete();
     setTimeout(() => { if (luga.modo === 'feliz') toca('dancar', .3); }, 1100);
@@ -331,6 +438,11 @@ async function proxima() {
     if (f.tamanho === 'grande' || f.tamanho === 'enorme') { confete(); await new Promise(r => setTimeout(r, 1500)); }
     // e na mesma hora já fecha a cara e volta a andar
     luga.falando = false; luga.modo = 'fechaCara'; luga.ate = tTot + 1.6; toca('bravo', .25);
+  } else if (emCorrida() || (JOGO && f.tipo === 'jogo')) {
+    // correndo (ou comentando o próprio jogo): fala sem parar
+    luga.falando = !emCorrida();
+    await Promise.all([tocarAudio(f.resposta, f.audio), new Promise(r => setTimeout(r, Math.max(1800, (f.pergunta || '').length * 70)))]);
+    luga.falando = false;
   } else {
     luga.falando = true; toca(f.tipo === 'monologo' ? (Math.random() < .5 ? 'falar' : 'bravo') : 'falar', .3);
     await Promise.all([tocarAudio(f.resposta, f.audio), new Promise(r => setTimeout(r, Math.max(2500, (f.pergunta || '').length * 70)))]);
@@ -345,7 +457,8 @@ async function proxima() {
 
 // ---------------- conexão com o servidor
 const statusEl = document.getElementById('status');
-function status(t, ok) { statusEl.textContent = t; statusEl.className = ok ? 'ok' : ''; statusEl.style.opacity = 1; clearTimeout(status.tm); status.tm = setTimeout(() => statusEl.style.opacity = 0, 9000); }
+let modoTeste = false;
+function status(t, ok) { if (!modoTeste) { console.log('status:', t); return; } statusEl.textContent = t; statusEl.className = ok ? 'ok' : ''; statusEl.style.opacity = 1; clearTimeout(status.tm); status.tm = setTimeout(() => statusEl.style.opacity = 0, 9000); }
 let sock = null;
 function relata(t) { console.warn(t); try { sock && sock.emit('log', t); } catch { } }
 function iniciar(teste) {
@@ -353,6 +466,7 @@ function iniciar(teste) {
   const voz = document.getElementById('in-voz').value.trim();
   if (!teste && !usuario) { document.getElementById('in-user').focus(); return; }
   try { localStorage.setItem('luga', JSON.stringify({ usuario, voz })); } catch { }
+  modoTeste = !!teste;
   document.getElementById('inicio').style.display = 'none';
   amplifica(); ligaMusica();
   if (!window.io) { status('Sem servidor: abrindo só o cenário'); return; }
@@ -360,12 +474,14 @@ function iniciar(teste) {
   sock.on('connect', () => sock.emit('iniciar', { usuario, voz, teste }));
   sock.on('status', (s) => status(s.texto, s.ok));
   sock.on('papel', (p) => { somDaFala = !!p.voz; if (somDaFala) ligaMusica(); else musica.pause(); });
+  sock.on('controle', (acao) => comandoJogo(acao));
   sock.on('fala', (f) => { f.onDone = () => sock.emit('tocou', f.id); recebeFala(f); });
   if (teste) {
     const b = document.getElementById('testes'); b.style.display = 'flex';
     b.querySelector('[data-t=c]').onclick = () => sock.emit('testeComentario');
     b.querySelector('[data-t=p]').onclick = () => sock.emit('testePresente', 1);
     b.querySelector('[data-t=g]').onclick = () => sock.emit('testePresente', 50);
+    for (const a of ['esq', 'pular', 'dir']) b.querySelector(`[data-t=${a}]`).onclick = () => comandoJogo(a);
   }
 }
 document.getElementById('in-user').value = CFG.usuario;

@@ -14,6 +14,14 @@ Quando recebe um agrado, muda a cara: pula, dança e conta os planos de rico (te
    - `EULER_API_KEY`: chave da Euler (conexão com a live).
 4. Espere o deploy terminar e abra o endereço que o Render mostrar.
 
+## Modo jogo: Luga atrás do dinheiro (padrão)
+- O Luga corre pela rua na direção da câmera, com o cobrador de boleto atrás dele.
+- Você joga: muda de faixa e pula para pegar moedas e desviar de buraco, poça, cone, tábua, lixeira, cachorro, carrinho de mão e placa.
+- Controle pelo celular: abra `https://SEU-ENDERECO.onrender.com/controle.html` (botões PULAR/JOGAR, ◀ e ▶).
+- Ou pelo teclado do PC (setas, A/D, espaço) com a janela do jogo selecionada.
+- Enquanto você joga, ele responde o chat e comenta o jogo (quando bate, recorde, 50/100/200 moedas).
+- Para voltar ao modo só andando: acrescente `&modo=passeio` no link.
+
 ## Como usar
 
 - Tela inicial: digite o @ da conta que está ao vivo e clique em CONECTAR NA LIVE.
