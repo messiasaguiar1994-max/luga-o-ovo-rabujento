@@ -149,11 +149,12 @@ const fazenda = criarFazenda({ scene, loader: carregador, relata: (t) => relata(
 window.__fz = fazenda;
 if (OVOS) { scene.fog = new THREE.Fog(0xdff0ff, 40, 110); fazenda.montaGranja(); }
 let ociosoDesde = 0, gestoAte = 0, gesto = '';
-const LAGO = { rolo: Math.PI, sinal: -1, h: .35, yNada: 0, yParado: -.6, parado: ['conversando', 'discutindo', 'conversando_2', 'nao_irritado'] };
+const LAGO = { rolo: Math.PI, sinal: -1, h: .35, yNada: -.12, yParado: -.72, parado: ['conversando', 'discutindo', 'conversando_2', 'nao_irritado'] };
 function atualizaLugaOvos(dt, t) {
   const st = fazenda.st;
   fazenda.atualiza(dt, t);
-  const lago = st.fase === 'lago';
+  const lago = st.fase === 'lago' && st.naAgua; // na lagoa, só nada quando está na água (na areia anda)
+  const V = fazenda.veiculo, R = st.raposa;
   let quer;
   const ag = luga.acoes.agachando;
   if (st.pegando && ag) {
@@ -165,7 +166,9 @@ function atualizaLugaOvos(dt, t) {
     quer = null;
   } else if (gestoAte > t) quer = gesto;
   else if (st.evento === 'veiculo' && st.andando) quer = lago ? 'nadando' : 'andando';
-  else if (luga.modo === 'feliz' || st.evento === 'veiculo') quer = lago ? 'empolgado' : (luga.modo === 'feliz' ? 'danca_da_galinha' : 'comemorando');
+  else if (V && V.fase === 'enchendo') quer = lago ? LAGO.parado[0] : 'parado';
+  else if (R && R.fase === 'come') quer = Math.floor(t * .7) % 2 ? 'discutindo' : 'gesto_bravo';
+  else if (luga.modo === 'feliz' || st.evento === 'veiculo') quer = lago ? 'conversando' : (luga.modo === 'feliz' ? 'danca_da_galinha' : 'comemorando');
   else if (st.andando) { quer = lago ? 'nadando' : 'andando'; ociosoDesde = t; }
   else if (lago) { const L = (window.__lagoCfg || LAGO).parado; quer = L[Math.floor(t / 6) % L.length]; }
   else {
@@ -177,7 +180,8 @@ function atualizaLugaOvos(dt, t) {
   if (quer && luga.acoes[quer] && luga.atual !== luga.acoes[quer]) { if (luga.atual === ag) ag.paused = false; toca(quer, .2); }
   if (luga.acoes.andando) luga.acoes.andando.timeScale = 1.25;
   // vira para onde anda; parado ou falando, vira de frente para a câmera
-  const viraPra = (st.andando || st.pegando) ? st.dir : 0;
+  let viraPra = (st.andando || st.pegando || st.evento === 'veiculo') ? st.dir : 0;
+  if (R && !st.andando && !st.pegando) viraPra = Math.atan2(R.m.position.x - st.x, R.m.position.z - st.z) * .7; // olha para a raposa (meio de frente)
   let dd = viraPra - luga.obj.rotation.y; while (dd > Math.PI) dd -= 6.283; while (dd < -Math.PI) dd += 6.283;
   luga.obj.rotation.y += dd * Math.min(1, dt * (st.andando ? 10 : 3));
   const LC = window.__lagoCfg || LAGO;
@@ -197,8 +201,9 @@ function atualizaCameraOvos(dt, t) {
   const st = fazenda.st;
   const perto = luga.falando || luga.modo === 'feliz';
   if (fazenda.veiculo) { // caminhão/barco chegando: câmera atrás do Luga, olhando a porteira
-    tmp.set(3, 7.5, fazenda.LIM - 12.5); camPos.lerp(tmp, 1 - Math.exp(-dt * 1.5));
-    camAlvo.lerp(tmp.set(0, .5, fazenda.LIM + 1.5), 1 - Math.exp(-dt * 2));
+    const cv = fazenda.camVeiculo();
+    tmp.set(...cv.pos); camPos.lerp(tmp, 1 - Math.exp(-dt * 1.5));
+    camAlvo.lerp(tmp.set(...cv.alvo), 1 - Math.exp(-dt * 2));
     camera.position.copy(camPos); camera.lookAt(camAlvo); return;
   }
   tmp.set(st.x * .85, perto ? 3.6 : 4.6, st.z + (perto ? 6.6 : 8));
@@ -211,6 +216,13 @@ function atualizaCameraOvos(dt, t) {
 function eventoFazenda(ev) {
   if (ev.tipo === 'ovo') { somOvo(); return; }
   if (ev.tipo === 'magico') { somMagico(ev.seq); return; }
+  if (ev.tipo === 'uivo') { somUivo(); }
+  if (ev.tipo === 'nhac') { somNhac(); return; }
+  if (ev.tipo === 're') { somRe(); return; }
+  if (ev.tipo === 'porta') { somPorta(); return; }
+  if (ev.tipo === 'mangueira') { somMangueira(ev.liga); return; }
+  if (ev.tipo === 'pneu') { somPneu(); return; }
+  if (ev.tipo === 'buzina') { somBuzina(); return; }
   if (ev.tipo === 'plimSuave') { somOvo(true); return; }
   if (ev.tipo === 'cocorico') { cocorico(); return; }
   if (ev.tipo === 'fadeIn') { const f = document.getElementById('fade'); f.style.opacity = 1; setTimeout(() => f.style.opacity = 0, 1600); return; }
@@ -466,6 +478,39 @@ function somMagico(seq) {
   const a = bip(f, .22, 'sine', .09); if (a) a.o.frequency.exponentialRampToValueAtTime(f * 1.5, a.t0 + .05);
   const b = bip(f * 2, .12, 'triangle', .03);
 }
+// ---- sons da raposa e do caminhão (feitos na hora, sem arquivo)
+function ruido(dur, vol, freq, q = 1, tipo = 'bandpass') {
+  if (!somDaFala || !actx || actx.state !== 'running') return null;
+  const n = Math.floor(actx.sampleRate * dur), buf = actx.createBuffer(1, n, actx.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+  const src = actx.createBufferSource(); src.buffer = buf;
+  const f = actx.createBiquadFilter(); f.type = tipo; f.frequency.value = freq; f.Q.value = q;
+  const g = actx.createGain(), t0 = actx.currentTime; g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(.001, t0 + dur);
+  src.connect(f); f.connect(g); g.connect(actx.destination); src.start(t0); return { src, f, g, t0 };
+}
+function somUivo() {
+  if (!somDaFala || !actx || actx.state !== 'running') return;
+  const t0 = actx.currentTime, o = actx.createOscillator(), o2 = actx.createOscillator(), lfo = actx.createOscillator(), lg = actx.createGain(), g = actx.createGain();
+  o.type = 'sawtooth'; o2.type = 'sine'; lfo.frequency.value = 6; lg.gain.value = 14;
+  for (const [f, k] of [[o, 1], [o2, 2]]) { f.frequency.setValueAtTime(420 * k, t0); f.frequency.linearRampToValueAtTime(880 * k, t0 + .5); f.frequency.linearRampToValueAtTime(760 * k, t0 + 1.3); f.frequency.linearRampToValueAtTime(520 * k, t0 + 1.8); lfo.connect(lg); lg.connect(f.frequency); }
+  const filtro = actx.createBiquadFilter(); filtro.type = 'lowpass'; filtro.frequency.value = 1800;
+  g.gain.setValueAtTime(.001, t0); g.gain.linearRampToValueAtTime(.12, t0 + .25); g.gain.setValueAtTime(.12, t0 + 1.3); g.gain.exponentialRampToValueAtTime(.001, t0 + 1.9);
+  o.connect(filtro); o2.connect(filtro); filtro.connect(g); g.connect(actx.destination);
+  for (const x of [o, o2, lfo]) { x.start(t0); x.stop(t0 + 2); }
+}
+function somNhac() { ruido(.09, .35, 1400, 1.5); setTimeout(() => ruido(.06, .25, 2200, 2), 50); }
+function somRe() { let k = 0; const iv = setInterval(() => { bip(1050, .22, 'square', .05); if (++k >= 6) clearInterval(iv); }, 520); }
+function somPorta() { ruido(.25, .4, 300, .8, 'lowpass'); bip(140, .2, 'square', .06); }
+let mangueiraSom = null;
+function somMangueira(liga) {
+  if (mangueiraSom) { try { mangueiraSom.g.gain.cancelScheduledValues(actx.currentTime); mangueiraSom.g.gain.setTargetAtTime(.0001, actx.currentTime, .1); mangueiraSom.src.stop(actx.currentTime + .4); } catch { } mangueiraSom = null; }
+  if (liga) { const r = ruido(6, .18, 2600, .7, 'highpass'); if (r) { r.g.gain.cancelScheduledValues(r.t0); r.g.gain.setValueAtTime(.12, r.t0); r.g.gain.setValueAtTime(.12, r.t0 + 5.6); r.g.gain.exponentialRampToValueAtTime(.001, r.t0 + 6); mangueiraSom = r; } }
+}
+function somPneu() {
+  const r = ruido(1.4, .35, 1800, 9); if (r) { r.f.frequency.setValueAtTime(1500, r.t0); r.f.frequency.linearRampToValueAtTime(2300, r.t0 + .5); r.f.frequency.linearRampToValueAtTime(1700, r.t0 + 1.4); }
+  const a = bip(90, 1.6, 'sawtooth', .07); if (a) a.o.frequency.exponentialRampToValueAtTime(260, a.t0 + 1.5); // motor acelerando
+}
+function somBuzina() { bip(330, .5, 'square', .06); setTimeout(() => bip(330, .7, 'square', .06), 600); }
 function somOvo(suave) { const a = bip(suave ? 1500 : 1180, .12, 'sine', suave ? .07 : .14); if (a) a.o.frequency.exponentialRampToValueAtTime(suave ? 2000 : 1760, a.t0 + .1); }
 function cocorico() { if (Math.random() < .5) return; const a = bip(620, .25, 'triangle', .05); if (a) { a.o.frequency.setValueAtTime(820, a.t0 + .08); a.o.frequency.setValueAtTime(560, a.t0 + .16); } }
 function somMoeda(nota) { const a = bip(nota ? 1320 : 990, .09, 'square', .12); if (a) a.o.frequency.setValueAtTime(nota ? 1760 : 1480, a.t0 + .06); }

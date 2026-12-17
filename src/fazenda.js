@@ -54,21 +54,60 @@ export function caminhao(texto = 'OVOS DO LUGA') {
   const g = new THREE.Group();
   const cab = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.8, 1.8), M('#2f6fd6')); cab.position.set(0, 1.3, 2.4); g.add(cab);
   const vid = new THREE.Mesh(new THREE.BoxGeometry(1.9, .7, .05), M('#9fc6e0', { roughness: .2 })); vid.position.set(0, 1.65, 3.31); g.add(vid);
-  const bau = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.2, 4), M('#f4f1e8')); bau.position.set(0, 1.6, -.6); g.add(bau);
+  for (const sx of [-.75, .75]) { const f = new THREE.Mesh(new THREE.BoxGeometry(.35, .2, .05), M('#fff7c2', { emissive: '#fff2a0', emissiveIntensity: .4 })); f.position.set(sx, .75, 3.31); g.add(f); }
+  // baú: paredes separadas, aberto atrás (z = -2.6), por dentro escuro
+  const BW = 2.4, BH = 2.2, BL = 4, BZ = -.6, BY = 1.6;
+  const branco = M('#f4f1e8'), dentro = M('#6b5a48', { side: THREE.DoubleSide });
+  const parede = (w, h, d, x, y, z, mat) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); g.add(m); return m; };
+  parede(.08, BH, BL, -BW / 2, BY, BZ, branco); parede(.08, BH, BL, BW / 2, BY, BZ, branco);
+  parede(BW, .08, BL, 0, BY + BH / 2, BZ, branco); parede(BW, .08, BL, 0, BY - BH / 2, BZ, dentro); parede(BW, BH, .08, 0, BY, BZ + BL / 2, branco);
+  // forro escuro por dentro
+  const forro = M('#6b5a48', { side: THREE.DoubleSide });
+  const lado = (w, h, x, y, z, rx, ry) => { const f = new THREE.Mesh(new THREE.PlaneGeometry(w, h), forro); f.position.set(x, y, z); f.rotation.set(rx, ry, 0); g.add(f); };
+  lado(BL - .1, BH - .1, -BW / 2 + .06, BY, BZ, 0, Math.PI / 2); lado(BL - .1, BH - .1, BW / 2 - .06, BY, BZ, 0, Math.PI / 2);
+  lado(BW - .1, BL - .1, 0, BY + BH / 2 - .06, BZ, Math.PI / 2, 0); lado(BW - .1, BH - .1, 0, BY, BZ + BL / 2 - .06, 0, 0);
   const c = document.createElement('canvas'); c.width = 512; c.height = 160; const x = c.getContext('2d');
   x.fillStyle = '#f4f1e8'; x.fillRect(0, 0, 512, 160); x.fillStyle = '#b5352c'; x.font = '900 60px Arial Black, Arial'; x.textAlign = 'center'; x.fillText(texto, 256, 100);
   const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace;
-  for (const s of [-1, 1]) { const p = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 1.1), new THREE.MeshBasicMaterial({ map: tx })); p.position.set(s * 1.21, 1.8, -.6); p.rotation.y = s * Math.PI / 2; g.add(p); }
-  for (const [sx, sz] of [[-1, 2.4], [1, 2.4], [-1, -1.6], [1, -1.6]]) { const r = new THREE.Mesh(new THREE.CylinderGeometry(.5, .5, .35, 14), M('#222')); r.rotation.z = Math.PI / 2; r.position.set(sx * 1.15, .5, sz); g.add(r); }
+  for (const sx of [-1, 1]) { const p = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 1.1), new THREE.MeshBasicMaterial({ map: tx })); p.position.set(sx * 1.25, 1.8, BZ); p.rotation.y = sx * Math.PI / 2; g.add(p); }
+  // portas de trás (abrem para os lados)
+  const portas = [];
+  for (const sx of [-1, 1]) {
+    const piv = new THREE.Group(); piv.position.set(sx * BW / 2, BY, BZ - BL / 2 - .05); g.add(piv);
+    const d = new THREE.Mesh(new THREE.BoxGeometry(BW / 2, BH, .06), branco); d.position.x = -sx * BW / 4; piv.add(d);
+    const fx = new THREE.Mesh(new THREE.BoxGeometry(.05, .5, .08), M('#555')); fx.position.set(-sx * (BW / 2 - .12), 0, -.04); piv.add(fx);
+    portas.push({ piv, sx });
+  }
+  // carga: ovos que vão enchendo o baú de baixo para cima
+  const N = 220, carga = new THREE.InstancedMesh(geoOvo, matOvo[0], N); const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+  let k = 0;
+  for (let camada = 0; camada < 6 && k < N; camada++) for (let zi = 0; zi < 9 && k < N; zi++) for (let xi = 0; xi < 5 && k < N; xi++) {
+    e.set(rnd(-.6, .6), rnd(0, 6), rnd(-.6, .6)); q.setFromEuler(e);
+    m4.compose(new THREE.Vector3(-.95 + xi * .47 + rnd(-.06, .06), BY - BH / 2 + .14 + camada * .2, BZ + BL / 2 - .3 - zi * .42 + rnd(-.06, .06)), q, new THREE.Vector3(1.4, 1.4, 1.4));
+    carga.setMatrixAt(k++, m4);
+  }
+  carga.count = 0; carga.frustumCulled = false; g.add(carga);
+  const rodas = [];
+  for (const [sx, sz] of [[-1, 2.4], [1, 2.4], [-1, -1.6], [1, -1.6]]) { const r = new THREE.Mesh(new THREE.CylinderGeometry(.5, .5, .35, 14), M('#222')); r.rotation.z = Math.PI / 2; r.position.set(sx * 1.15, .5, sz); g.add(r); rodas.push(r); }
   g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  g.userData = { portas, carga, N, rodas, boca: new THREE.Vector3(0, BY - .2, BZ - BL / 2 + .4) };
   return g;
 }
 export function barco() {
   const g = new THREE.Group();
-  const casco = new THREE.Mesh(new THREE.CylinderGeometry(1.4, .9, 1, 8, 1, false, 0, Math.PI), M('#c0392b')); casco.rotation.set(Math.PI / 2, 0, Math.PI / 2); casco.scale.set(1, 3, 1); casco.position.y = .3; g.add(casco);
-  const conves = new THREE.Mesh(new THREE.BoxGeometry(2.2, .12, 5), M('#a0703d')); conves.position.y = .35; g.add(conves);
-  const cab = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.3, 1.6), M('#f4f1e8')); cab.position.set(0, 1.05, -.8); g.add(cab);
+  // casco: perfil de lado (z, y) com a proa para +z, esticado na largura
+  const perfil = new THREE.Shape([new THREE.Vector2(-2.4, .75), new THREE.Vector2(2.2, .75), new THREE.Vector2(3, 1), new THREE.Vector2(2.3, -.3), new THREE.Vector2(-2.2, -.3), new THREE.Vector2(-2.5, .75)]);
+  const geo = new THREE.ExtrudeGeometry(perfil, { depth: 2.1, bevelEnabled: true, bevelSize: .12, bevelThickness: .12, bevelSegments: 2 });
+  geo.translate(0, 0, -1.05); geo.rotateY(-Math.PI / 2); // extrusão vira a largura (x); perfil fica em z
+  const casco = new THREE.Mesh(geo, M('#c0392b')); g.add(casco);
+  const faixa = new THREE.Mesh(new THREE.BoxGeometry(2.4, .14, 4.9), M('#f4f1e8')); faixa.position.set(0, .62, .1); g.add(faixa);
+  const conves = new THREE.Mesh(new THREE.BoxGeometry(2.05, .08, 4.5), M('#a0703d')); conves.position.set(0, .8, 0); g.add(conves);
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.1, 1.4), M('#f4f1e8')); cab.position.set(0, 1.4, -1.2); g.add(cab);
+  const teto = new THREE.Mesh(new THREE.BoxGeometry(1.7, .1, 1.6), M('#2f6fd6')); teto.position.set(0, 2, -1.2); g.add(teto);
+  const jan = new THREE.Mesh(new THREE.BoxGeometry(1.2, .4, .05), M('#9fc6e0', { roughness: .2 })); jan.position.set(0, 1.55, -.48); g.add(jan);
+  const caixa = new THREE.Mesh(new THREE.BoxGeometry(1.4, .5, 1.3), M('#8a5a2a')); caixa.position.set(0, 1.1, 1.1); g.add(caixa);
   g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  g.userData = { boca: new THREE.Vector3(0, 1.4, 1.1) };
   return g;
 }
 function galinha() {
@@ -96,9 +135,17 @@ function cesta() {
   const g = new THREE.Group();
   const corpo = new THREE.Mesh(new THREE.CylinderGeometry(.2, .15, .17, 12, 1, true), M('#b07a3c', { side: THREE.DoubleSide })); g.add(corpo);
   const fundo = new THREE.Mesh(new THREE.CircleGeometry(.15, 12), M('#8a5a2a')); fundo.rotation.x = -Math.PI / 2; fundo.position.y = -.08; g.add(fundo);
-  const alca = new THREE.Mesh(new THREE.TorusGeometry(.18, .015, 6, 16, Math.PI), M('#8a5a2a')); alca.position.y = .08; g.add(alca);
-  const ovos = [];
-  for (let i = 0; i < 9; i++) { const o = new THREE.Mesh(geoOvo, matOvo[i % 3 === 0 ? 1 : 0]); o.scale.setScalar(.75); const a = i * 2.4; o.position.set(Math.cos(a) * (i < 6 ? .09 : .03), -.03 + Math.floor(i / 6) * .07, Math.sin(a) * (i < 6 ? .09 : .03)); o.visible = false; g.add(o); ovos.push(o); }
+  const aro = new THREE.Mesh(new THREE.TorusGeometry(.2, .012, 5, 20), M('#8a5a2a')); aro.rotation.x = Math.PI / 2; aro.position.y = .085; g.add(aro);
+  const alca = new THREE.Mesh(new THREE.TorusGeometry(.19, .016, 6, 16, Math.PI), M('#8a5a2a')); alca.position.y = .085; g.add(alca);
+  // 18 lugares de ovo: enche de baixo para cima e forma um montinho
+  const ovos = [], lugares = [];
+  lugares.push([0, -.04]); for (let i = 0; i < 6; i++) lugares.push([i / 6 * 6.283, -.04, .1]);
+  lugares.push([0, .03]); for (let i = 0; i < 6; i++) lugares.push([i / 6 * 6.283 + .5, .03, .11]);
+  for (let i = 0; i < 4; i++) lugares.push([i / 4 * 6.283 + .3, .1, .06]);
+  for (const [a, y, r] of lugares) {
+    const o = new THREE.Mesh(geoOvo, matOvo[ovos.length % 4 === 1 ? 1 : 0]); o.scale.setScalar(.72);
+    o.position.set(r ? Math.cos(a) * r : 0, y, r ? Math.sin(a) * r : 0); o.rotation.set(rnd(-.4, .4), rnd(0, 6), rnd(-.4, .4)); o.visible = false; g.add(o); ovos.push(o);
+  }
   g.userData.ovos = ovos;
   return g;
 }
@@ -136,6 +183,8 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
       if (dentro) { x = rnd(-LIM + 1, LIM - 1); z = rnd(-LIM + 1, LIM - 1); }
       else { const a = Math.random() * 6.28, r = rnd(LIM + 2.5, LIM + 22); x = Math.cos(a) * r; z = Math.sin(a) * r * .9 - 6; }
       if (Math.hypot(x, z - 4) < longe) continue;
+      if (!dentro && st.fase !== 'lago' && Math.max(Math.abs(x), Math.abs(z)) < LIM + 2.2) continue; // fora da cerca de verdade
+      if (!dentro && st.fase !== 'lago' && x > -5 && x < 10.5 && z > LIM - 1) continue; // caminho e manobra do caminhão
       out.push([x, z]);
     }
     return out;
@@ -143,7 +192,7 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
 
   // ---------------- fase 1: granja
   async function montaGranja() {
-    limpaFase();
+    limpaFase(); st.fase = 'granja';
     const chao = new THREE.Mesh(new THREE.PlaneGeometry(160, 160, 80, 80), M('#7cbf55'));
     { const pos = chao.geometry.attributes.position, c = new Float32Array(pos.count * 3), cor = new THREE.Color();
       for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), y = pos.getY(i); cor.set('#7cbf55').offsetHSL((Math.sin(x * .3) + Math.cos(y * .37)) * .012, 0, (Math.sin(x * .9 + y * .7) * .5 + Math.random() * .5 - .5) * .05); c.set([cor.r, cor.g, cor.b], i * 3); }
@@ -175,6 +224,9 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
       espalha('pedra_1', pontosAleatorios(6, true, 4), [.6, .9]),
       espalha('pedra_media_1', pontosAleatorios(6, false), [.5, .8]),
       espalha('cogumelo', pontosAleatorios(10, true, 3), [.8, 1.2]),
+      // árvores e flores dos dois lados da estrada (longe da manobra do caminhão)
+      espalha('arvore_10', [[-7.5, LIM + 7], [-8, LIM + 16], [13, LIM + 6], [13.5, LIM + 15]], [1, 1.2]),
+      espalha('arbusto_pequeno_florido', [[-6, LIM + 4], [-6.5, LIM + 11], [-6, LIM + 20], [12, LIM + 3], [12.5, LIM + 10], [12, LIM + 19]], [1, 1.3]),
       espalha('caminho_pedra_redonda_larga', [[-10, -7.5, 0, 1], [-8, -5.5, .5, 1], [-6, -3.5, 1, 1]], [1, 1]),
     ]);
     // galinhas
@@ -195,24 +247,41 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
   }
 
   // ---------------- fase 2: lago (nadando e pegando conchas)
+  // água da lagoa: um círculo + um canal que vai até o fundo (por onde chega o barco)
+  const LAGOA = { cx: 0, cz: -1, r: 11.5, canal: 4.5 };
+  function naAgua(x, z, margem = 0) {
+    return Math.hypot(x - LAGOA.cx, z - LAGOA.cz) < LAGOA.r - margem || (Math.abs(x) < LAGOA.canal - margem && z < LAGOA.cz);
+  }
+  function contornoAgua(n = 96) {
+    // contorno da água (anti-horário): arco da lagoa + as duas margens do canal
+    const pts = [], R = LAGOA.r, c = LAGOA.canal, a0 = Math.asin(c / R);
+    const ini = Math.PI / 2 + a0, fim = Math.PI / 2 + 2 * Math.PI - a0; // em coordenadas (x, -z) do Shape; a abertura fica para o canal
+    for (let i = 0; i <= n; i++) { const a = ini + (fim - ini) * i / n; pts.push(new THREE.Vector2(LAGOA.cx + Math.cos(a) * R, -LAGOA.cz + Math.sin(a) * R)); }
+    pts.push(new THREE.Vector2(-c, 90)); pts.push(new THREE.Vector2(c, 90));
+    return pts;
+  }
   async function montaLago() {
-    limpaFase();
-    const areia = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), M('#ecd9a8')); areia.rotation.x = -Math.PI / 2; areia.position.y = -.4; areia.receiveShadow = true; faseGrupo.add(areia);
-    const fundo = new THREE.Mesh(new THREE.CircleGeometry(LIM + 4, 48), M('#3f8fb3')); fundo.rotation.x = -Math.PI / 2; fundo.position.y = -.9; faseGrupo.add(fundo);
-    const geoAgua = new THREE.PlaneGeometry(2 * (LIM + 5), 2 * (LIM + 5), 60, 60);
-    agua = new THREE.Mesh(geoAgua, new THREE.MeshStandardMaterial({ color: '#4fb6d6', roughness: .15, metalness: .1, transparent: true, opacity: .82 }));
-    agua.rotation.x = -Math.PI / 2; agua.position.y = 0; faseGrupo.add(agua);
-    const borda = new THREE.Mesh(new THREE.RingGeometry(LIM + 4, LIM + 9, 48), M('#f1e2b8')); borda.rotation.x = -Math.PI / 2; borda.position.y = .05; borda.receiveShadow = true; faseGrupo.add(borda);
-    const anel = (n, r1, r2) => Array.from({ length: n }, (_, i) => { const a = i / n * 6.28 + Math.random() * .3, r = rnd(r1, r2); return [Math.cos(a) * r, Math.sin(a) * r]; });
+    limpaFase(); st.fase = 'lago';
+    const fundo = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), M('#2f7fa3')); fundo.rotation.x = -Math.PI / 2; fundo.position.y = -1.4; faseGrupo.add(fundo);
+    const geoAgua = new THREE.PlaneGeometry(2 * (LIM + 6), 120, 50, 90); geoAgua.translate(0, 40, 0);
+    agua = new THREE.Mesh(geoAgua, new THREE.MeshStandardMaterial({ color: '#4fb6d6', roughness: .15, metalness: .1, transparent: true, opacity: .8 }));
+    agua.rotation.x = -Math.PI / 2; agua.position.y = -.12; faseGrupo.add(agua);
+    // areia com um buraco no formato da água
+    const forma = new THREE.Shape([new THREE.Vector2(-100, -100), new THREE.Vector2(100, -100), new THREE.Vector2(100, 100), new THREE.Vector2(-100, 100)]);
+    forma.holes.push(new THREE.Path(contornoAgua()));
+    const areia = new THREE.Mesh(new THREE.ShapeGeometry(forma, 64), M('#ecd9a8')); areia.rotation.x = -Math.PI / 2; areia.position.y = 0; areia.receiveShadow = true; faseGrupo.add(areia);
+    // coqueiros e plantas: na areia (fora da água); alguns dentro da área de jogo, com colisão
+    const naAreia = (n, r1, r2, colide, alto) => { const out = []; for (let k = 0; k < n * 30 && out.length < n; k++) { const a = Math.random() * 6.28, r = rnd(r1, r2); const x = Math.cos(a) * r, z = Math.sin(a) * r; if (naAgua(x, z, -1.5)) continue; if (alto && z > 2) continue; /* coisa alta não fica entre a câmera e o Luga */ if (Math.hypot(x, z - 4) < 3) continue; out.push([x, z]); if (colide) colisores.push([x, z, .5]); } return out; };
     await Promise.all([
-      espalha('coqueiro_2', anel(12, LIM + 6, LIM + 10), [1, 1.3]),
-      espalha('coqueiro_4', anel(10, LIM + 9, LIM + 16), [1, 1.4]),
-      espalha('pedra_media_1', anel(8, LIM + 5, LIM + 8), [.4, .7]),
-      espalha('arbusto_1', anel(16, LIM + 8, LIM + 18), [.8, 1.2]),
-      espalha('grama_alta_volume', anel(40, LIM + 6, LIM + 20), [1, 1.5]),
+      espalha('coqueiro_2', naAreia(5, 13.5, 17, true, true), [1, 1.2]),
+      espalha('coqueiro_2', naAreia(10, LIM + 4, LIM + 10, false, true), [1, 1.3]),
+      espalha('coqueiro_4', naAreia(10, LIM + 8, LIM + 18, false, true), [1, 1.4]),
+      espalha('pedra_media_1', naAreia(5, 13, 17, true, true), [.4, .6]),
+      espalha('arbusto_1', naAreia(16, LIM + 6, LIM + 18), [.8, 1.2]),
+      espalha('grama_alta_volume', naAreia(30, 14, LIM + 20), [1, 1.5]),
     ]);
     for (let k = 0; k < 16; k++) poeOvo();
-    st.fase = 'lago';
+    st.x = 0; st.z = 6; // começa dentro da água
   }
 
   function limpaFase() {
@@ -223,7 +292,7 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
 
   // ---------------- ovos (ou conchas, no lago)
   function poeOvo(x, z) {
-    if (x === undefined) { for (let k = 0; k < 30; k++) { x = rnd(-LIM + 1, LIM - 1); z = rnd(-LIM + 1, LIM - 1); if (livre(x, z, .6) && Math.hypot(x - st.x, z - st.z) > 2.5) break; } }
+    if (x === undefined) { for (let k = 0; k < 40; k++) { x = rnd(-LIM + 1, LIM - 1); z = rnd(-LIM + 1, LIM - 1); if (livre(x, z, .6) && Math.hypot(x - st.x, z - st.z) > 2.5 && (st.fase !== 'lago' || naAgua(x, z, 1))) break; } }
     const m = st.fase === 'lago' || st.indoPraLago ? concha() : new THREE.Mesh(geoOvo, matOvo[Math.random() < .35 ? 1 : 0]);
     m.position.set(x, st.fase === 'lago' ? .05 : .14, z); m.rotation.y = Math.random() * 6; m.castShadow = true;
     faseGrupo.add(m); ovos.push({ m, fase: Math.random() * 6 });
@@ -237,13 +306,22 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
     luga = l;
     cestaObj = cesta();
     l.obj.traverse(o => { if (o.isBone && /LeftHand$/.test(o.name)) maoEsq = o; if (o.isBone && /RightHand$/.test(o.name)) maoDir = o; });
-    if (maoEsq) { maoEsq.add(cestaObj); const s = 1 / maoEsq.getWorldScale(new THREE.Vector3()).x; cestaObj.scale.setScalar(s); cestaObj.position.set(0, .14 * s, .05 * s); }
+    // a cesta fica pendurada pela alça na mão esquerda, sempre em pé (posicionada a cada quadro)
+    cestaObj.scale.setScalar(1.25); raiz.add(cestaObj);
   }
+  const vMao = new THREE.Vector3();
   function atualizaCesta() {
     if (!cestaObj) return;
-    const n = Math.min(9, Math.ceil(st.contador / (st.meta / 9)));
+    cestaObj.visible = st.fase !== 'lago' && !!maoEsq;
+    if (!cestaObj.visible) return;
+    maoEsq.getWorldPosition(vMao);
+    cestaObj.position.set(vMao.x, Math.max(.13, vMao.y - .3), vMao.z);
+    cestaObj.rotation.set(0, (luga ? luga.obj.rotation.y : 0) + Math.PI / 2, 0);
+    // enche rápido no começo e vai completando até o caminhão (raiz quadrada)
+    const L = cestaObj.userData.ovos.length;
+    let n = st.contador <= 0 ? 0 : Math.min(L, Math.max(1, Math.round(L * Math.sqrt(st.contador / st.meta))));
+    if (st.descarga !== undefined) n = Math.round(L * st.descarga);
     cestaObj.userData.ovos.forEach((o, i) => { o.visible = i < n; });
-    cestaObj.visible = st.fase !== 'lago';
   }
 
   // ---------------- controles
@@ -271,16 +349,22 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
   }
   let ladrao = null;
   async function roubo(qtd) {
-    const tira = Math.min(qtd, st.contador);
-    if (ladrao) { st.contador = Math.max(0, st.contador - tira); st.total = Math.max(0, st.total - tira); return; }
+    const tira = Math.min(qtd, Math.floor(st.contador));
+    if (ladrao) { ladrao.tira += tira; return; }
+    if (tira <= 0) { aoEvento({ tipo: 'uivo' }); return; }
     const g = await carregaModelo('raposa'); if (!g) { st.contador = Math.max(0, st.contador - tira); return; }
     const m = cloneSkinned(g.scene); m.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
     const b = new THREE.Box3().setFromObject(m, true); m.scale.setScalar(.9 / (b.max.y - b.min.y || 1)); m.updateMatrixWorld(true);
     const b2 = new THREE.Box3().setFromObject(m, true); const y0 = -b2.min.y;
-    const mixer = new THREE.AnimationMixer(m); const clip = g.animations.find(a => a.name === 'galopando') || g.animations[0]; mixer.clipAction(clip).play();
-    const a = Math.random() * 6.28; m.position.set(st.x + Math.cos(a) * 14, y0, st.z + Math.sin(a) * 14);
+    const mixer = new THREE.AnimationMixer(m);
+    const ac = (n) => { const c = g.animations.find(a => a.name === n); return c ? mixer.clipAction(c) : null; };
+    const correr = ac('galopando'), comer = ac('comendo'); if (correr) correr.play();
+    // entra pelo lado, onde a câmera vê
+    const lado = Math.random() < .5 ? -1 : 1; m.position.set(st.x + lado * 12, y0, st.z + rnd(-2, 3));
     faseGrupo.add(m);
-    ladrao = { m, mixer, y0, fase: 'vem', tira, t: 0, saco: [] };
+    ladrao = { m, mixer, y0, fase: 'vem', tira, comidos: 0, t: 0, correr, comer, prox: 0 };
+    st.raposa = ladrao;
+    aoEvento({ tipo: 'uivo' });
   }
   function aplicaAgrado(ef) { // { tipo:'ajuda'|'atrapalha', qtd }
     if (ef.tipo === 'ajuda') st.aparecer += ef.qtd; else roubo(ef.qtd);
@@ -293,7 +377,7 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
     for (let k = 0; k < 25; k++) {
       const a = Math.random() * 6.283, r = rnd(1.2, 7.5);
       x = Math.max(-LIM + .8, Math.min(LIM - .8, st.x + Math.sin(a) * r)); z = Math.max(-LIM + .8, Math.min(LIM - .8, st.z - 1.5 + Math.cos(a) * r * 1.2));
-      if (livre(x, z, .5)) break;
+      if (livre(x, z, .5) && (st.fase !== 'lago' || naAgua(x, z, 1))) break;
     }
     poeOvo(x, z);
     const o = ovos[ovos.length - 1]; o.presente = true; o.surge = 0; o.m.scale.setScalar(.01);
@@ -304,17 +388,68 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
   }
 
   // ---------------- caminhão (ou barco) a cada 1000
+  // rota: { c: curva, re: de ré?, vel }. O caminhão vem pela estrada, faz a manobra e encosta de ré na porteira.
+  const V3 = (x, z) => new THREE.Vector3(x, 0, z);
+  const ROTA_CAMINHAO = [
+    { c: new THREE.LineCurve3(V3(1.2, LIM + 46), V3(1.2, LIM + 15)), vel: 9 },
+    { c: new THREE.QuadraticBezierCurve3(V3(1.2, LIM + 15), V3(1.2, LIM + 10.5), V3(6, LIM + 10.5)), vel: 4 },
+    { c: new THREE.QuadraticBezierCurve3(V3(6, LIM + 10.5), V3(0, LIM + 10.5), V3(0, LIM + 3.3)), vel: 2.6, re: true },
+  ];
+  const ROTA_BARCO = [{ c: new THREE.LineCurve3(V3(0, -60), V3(0, -1)), vel: 7 }];
+  const vTan = new THREE.Vector3();
+  function posicionaNaRota(V) {
+    const S = V.rota[Math.min(V.seg, V.rota.length - 1)]; const u = Math.min(1, V.u);
+    S.c.getPoint(u, V.obj.position); S.c.getTangent(u, vTan); if (S.re) vTan.negate();
+    V.obj.rotation.y = Math.atan2(vTan.x, vTan.z); V.obj.position.y = V.lago ? .1 : 0;
+  }
+  // mangueira na mão do Luga e ovos voando para dentro do baú
+  let mangueira = null;
+  function poeMangueira() {
+    if (mangueira || !maoDir) return;
+    const g = new THREE.Group();
+    const bico = new THREE.Mesh(new THREE.CylinderGeometry(.03, .045, .3, 8), M('#2e7d32')); bico.rotation.x = Math.PI / 2; bico.position.z = .12; g.add(bico);
+    const ponta = new THREE.Mesh(new THREE.CylinderGeometry(.045, .03, .08, 8), M('#ffd166')); ponta.rotation.x = Math.PI / 2; ponta.position.z = .3; g.add(ponta);
+    raiz.add(g);
+    // a mangueira vem do chão, de trás do Luga
+    const tuboMat = M('#2e7d32');
+    mangueira = { g, tubo: null, tuboMat };
+  }
+  function tiraMangueira() { if (!mangueira) return; raiz.remove(mangueira.g); if (mangueira.tubo) { raiz.remove(mangueira.tubo); mangueira.tubo.geometry.dispose(); } mangueira = null; }
+  const vBico = new THREE.Vector3(), vAlvo = new THREE.Vector3();
+  function atualizaMangueira(V, dt) {
+    if (!mangueira) return;
+    maoDir.getWorldPosition(vBico);
+    const g = mangueira.g; g.position.copy(vBico);
+    V.obj.localToWorld(vAlvo.copy(V.obj.userData.boca));
+    g.lookAt(vAlvo.x, vAlvo.y + 1.2, vAlvo.z);
+    // tubo do chão até a mão (refeito poucas vezes por segundo)
+    mangueira.tt = (mangueira.tt || 0) - dt;
+    if (mangueira.tt <= 0) {
+      mangueira.tt = .12;
+      const a = st.dir + Math.PI;
+      const pts = [new THREE.Vector3(st.x + Math.sin(a) * 2.5 - 2, .04, st.z + Math.cos(a) * 2.5), new THREE.Vector3(st.x + Math.sin(a) * .6, .05, st.z + Math.cos(a) * .6), new THREE.Vector3(vBico.x, vBico.y - .45, vBico.z), vBico.clone()];
+      if (mangueira.tubo) { raiz.remove(mangueira.tubo); mangueira.tubo.geometry.dispose(); }
+      mangueira.tubo = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 20, .035, 6), mangueira.tuboMat); raiz.add(mangueira.tubo);
+    }
+  }
+  const fumacas = [];
+  function fumaca(x, z) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(.35, 8, 6), new THREE.MeshBasicMaterial({ color: '#d9d4cc', transparent: true, opacity: .7, depthWrite: false }));
+    m.position.set(x + rnd(-.2, .2), .4, z + rnd(-.2, .2)); faseGrupo.add(m); fumacas.push({ m, t: 0 });
+  }
   function chamaVeiculo() {
     st.evento = 'veiculo';
     const lago = st.fase === 'lago';
-    veiculo = { obj: lago ? barco() : caminhao(), t: 0, fase: 'chegando' };
-    if (lago) veiculo.obj.position.set(0, .1, LIM + 25); else veiculo.obj.position.set(1.2, 0, LIM + 40);
-    veiculo.obj.rotation.y = Math.PI;
+    veiculo = { obj: lago ? barco() : caminhao(), t: 0, fase: 'chegando', seg: 0, u: 0, lago };
+    veiculo.rota = lago ? ROTA_BARCO : ROTA_CAMINHAO;
+    posicionaNaRota(veiculo);
     faseGrupo.add(veiculo.obj);
     aoEvento({ tipo: 'veiculo', fase: st.fase });
   }
   async function trocaFase() {
     if (st.pegando) { faseGrupo.remove(st.pegando.m); st.pegando = null; }
+    if (veiculo) { faseGrupo.remove(veiculo.obj); veiculo = null; } tiraMangueira(); st.descarga = undefined;
+    if (ladrao) { faseGrupo.remove(ladrao.m); ladrao = null; st.raposa = null; }
     st.aparecer += ovos.filter(o => o.presente).length; // ovos de agrado que sobraram no chão reaparecem na próxima fase
     const proxima = st.fase === 'granja' ? 'lago' : 'granja';
     aoEvento({ tipo: 'fadeIn' });
@@ -354,12 +489,13 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
     if (st.fase === 'lago' && t > proxOvo && ovos.length < maxNoChao()) { proxOvo = t + rnd(1.2, 2.5); poeOvo(); }
     if (st.fase === 'granja' && galinhas.length && t > proxOvo && ovos.length < 6) { proxOvo = t + 2; poeOvo(); }
     for (const b of bichos) b.mixer.update(dt);
-    for (const o of ovos) { o.fase += dt; if (st.fase === 'lago') { o.m.position.y = .05 + Math.sin(o.fase * 2) * .04; o.m.rotation.y += dt * .5; } }
+    for (const o of ovos) { o.fase += dt; if (st.fase === 'lago') { o.m.position.y = -.08 + Math.sin(o.fase * 2) * .04; o.m.rotation.y += dt * .5; } }
 
     // movimento do Luga
     let mx = 0, mz = 0;
     if (st.pegando) { /* agachado pegando o ovo: fica parado */ } else if (st.evento === 'veiculo') { // vai até a porteira entregar
-      mx = 0 - st.x; mz = (LIM - 2.5) - st.z; if (Math.hypot(mx, mz) < .4) { mx = 0; mz = 0; }
+      const [vx, vz] = st.fase === 'lago' ? [0, 4.2] : [0, LIM - 2.3];
+      mx = vx - st.x; mz = vz - st.z; if (Math.hypot(mx, mz) < .4) { mx = 0; mz = 0; st.dir = st.fase === 'lago' ? Math.PI : 0; }
     } else {
       if (st.piloto) {
         if (performance.now() > st.pilotoAte) desligaPiloto('10 minutos');
@@ -371,7 +507,8 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
       }
     }
     const len = Math.hypot(mx, mz);
-    const vel = (st.fase === 'lago' ? 2.1 : 2.6) * (1 + (st.pressa - 1) * .45);
+    st.naAgua = st.fase === 'lago' && naAgua(st.x, st.z);
+    const vel = (st.naAgua ? 2.1 : 2.6) * (1 + (st.pressa - 1) * .45);
     st.andando = len > .01;
     if (st.andando) {
       mx /= len; mz /= len;
@@ -417,6 +554,14 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
         e.t += dt * 3; const k = Math.min(1, e.t);
         e.m.position.lerpVectors(e.de, cestaW, k); e.m.position.y += Math.sin(k * Math.PI) * .8; e.m.scale.setScalar(1 - k * .5);
         if (k >= 1) { faseGrupo.remove(e.m); efeitos.splice(i, 1); }
+      } else if (e.tipo === 'jato') {
+        e.t += dt * 1.8; const k = Math.min(1, e.t);
+        e.m.position.lerpVectors(e.de, e.para, k); e.m.position.y += Math.sin(k * Math.PI) * 1.3; e.m.rotation.x += dt * 8;
+        if (k >= 1) { faseGrupo.remove(e.m); efeitos.splice(i, 1); const ud = e.V.obj.userData; if (ud.carga) ud.carga.count = Math.min(ud.N, ud.carga.count + 2); }
+      } else if (e.tipo === 'comido') {
+        e.t += dt * 3.2;
+        if (e.t < 1) { e.m.position.lerpVectors(e.de, e.boca, e.t); e.m.position.y += Math.sin(e.t * Math.PI) * .7; }
+        else { e.m.position.copy(e.boca); const k = (e.t - 1) / .5; e.m.scale.set(1 + k * .6, 1 - k, 1 + k * .6); if (!e.nhac) { e.nhac = true; aoEvento({ tipo: 'nhac' }); } if (k >= 1) { faseGrupo.remove(e.m); efeitos.splice(i, 1); } }
       } else if (e.tipo === 'rouba') {
         e.t += dt * 2.5; if (e.t < 0) continue; const k = Math.min(1, e.t);
         const alvo = ladrao ? ladrao.m.position : e.de;
@@ -430,28 +575,88 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
     }
     if (ladrao) {
       const L = ladrao; L.mixer.update(dt); L.t += dt;
-      const alvoL = L.fase === 'vem' ? v.set(st.x + .9, 0, st.z + .9) : v.set(st.x + Math.cos(L.ang) * 40, 0, st.z + Math.sin(L.ang) * 40);
-      const dx = alvoL.x - L.m.position.x, dz = alvoL.z - L.m.position.z, d = Math.hypot(dx, dz);
-      L.m.position.x += dx / (d || 1) * dt * 7; L.m.position.z += dz / (d || 1) * dt * 7; L.m.rotation.y = Math.atan2(dx, dz);
-      if (L.fase === 'vem' && d < .6) {
-        L.fase = 'foge'; L.ang = Math.random() * 6.28;
-        st.contador = Math.max(0, st.contador - L.tira); st.total = Math.max(0, st.total - L.tira);
-        aoEvento({ tipo: 'roubado', qtd: L.tira });
-        for (let k = 0; k < Math.min(10, L.tira); k++) { const m = st.fase === 'lago' ? concha() : new THREE.Mesh(geoOvo, matOvo[0]); m.position.copy(cestaW); faseGrupo.add(m); efeitos.push({ tipo: 'rouba', m, t: -k * .08, de: cestaW.clone() }); }
+      // a raposa para do lado do Luga, de frente pra ele, um pouco para a câmera
+      const lado = L.m.position.x < st.x ? -1 : 1;
+      const px = st.x + lado * 1.7, pz = st.z + .9;
+      if (L.fase === 'vem' || L.fase === 'foge') {
+        const ax = L.fase === 'vem' ? px : L.m.position.x + L.fx, az = L.fase === 'vem' ? pz : L.m.position.z + L.fz;
+        const dx = ax - L.m.position.x, dz = az - L.m.position.z, d = Math.hypot(dx, dz);
+        if (d > .01) { L.m.position.x += dx / d * dt * 7.5; L.m.position.z += dz / d * dt * 7.5; L.m.rotation.y = Math.atan2(dx, dz); }
+        if (L.fase === 'vem' && d < .25) { L.fase = 'come'; L.t = 0; if (L.correr) L.correr.fadeOut(.15); if (L.comer) { L.comer.reset().fadeIn(.15).play(); L.comer.timeScale = 2.2; } }
+        if (L.fase === 'foge' && L.t > 4) { faseGrupo.remove(L.m); ladrao = null; st.raposa = null; }
+      } else if (L.fase === 'come') {
+        L.m.position.x += (px - L.m.position.x) * Math.min(1, dt * 5); L.m.position.z += (pz - L.m.position.z) * Math.min(1, dt * 5);
+        L.m.rotation.y = Math.atan2(st.x - L.m.position.x, st.z - L.m.position.z) + lado * .6;
+        // pula um ovo da cesta pro chão na frente dela e ela come (até 10 na tela; o resto some junto)
+        const mostrar = Math.min(10, L.tira);
+        L.prox -= dt;
+        if (L.comidos < mostrar && L.prox <= 0) {
+          L.prox = .28;
+          const boca = new THREE.Vector3(Math.sin(L.m.rotation.y) * .42, .06, Math.cos(L.m.rotation.y) * .42).add(L.m.position);
+          const mm = st.fase === 'lago' ? concha() : new THREE.Mesh(geoOvo, matOvo[L.comidos % 3 ? 0 : 1]); mm.position.copy(cestaW); faseGrupo.add(mm);
+          efeitos.push({ tipo: 'comido', m: mm, t: 0, de: cestaW.clone(), boca });
+          const parte = Math.floor(L.tira / mostrar) + (L.comidos < L.tira % mostrar ? 1 : 0);
+          st.contador = Math.max(0, st.contador - parte); st.total = Math.max(0, st.total - parte);
+          L.comidos++;
+        }
+        if (L.comidos >= mostrar && L.prox <= -.6) {
+          aoEvento({ tipo: 'roubado', qtd: L.tira });
+          L.fase = 'foge'; L.t = 0; const a = Math.atan2(L.m.position.x - st.x, L.m.position.z - st.z); L.fx = Math.sin(a) * 50; L.fz = Math.cos(a) * 50 - 20;
+          if (L.comer) L.comer.fadeOut(.15); if (L.correr) L.correr.reset().fadeIn(.15).play();
+        }
       }
-      if (L.fase === 'foge' && L.t > 6) { faseGrupo.remove(L.m); ladrao = null; }
     }
 
-    // veículo chegando, carregando e indo embora
+    // veículo chegando, manobrando de ré, abrindo, enchendo, fechando e indo embora cantando pneu
     if (veiculo) {
-      const V = veiculo; V.t += dt;
-      const lago = st.fase === 'lago';
-      const parada = lago ? LIM - 2 : LIM + 3;
-      if (V.fase === 'chegando') { V.obj.position.z -= dt * 7; if (V.obj.position.z <= parada) { V.obj.position.z = parada; V.fase = 'carregando'; V.t = 0; aoEvento({ tipo: 'carregando' }); } }
-      else if (V.fase === 'carregando') { if (V.t > 6) { V.fase = 'indo'; V.obj.rotation.y = 0; } }
-      else if (V.fase === 'indo') { V.obj.position.z += dt * 9; if (V.obj.position.z > LIM + 45) { faseGrupo.remove(V.obj); veiculo = null; trocaFase(); } }
-      if (lago) V.obj.position.y = .1 + Math.sin(t * 2) * .06;
+      const V = veiculo, o = V.obj, ud = o.userData; V.t += dt;
+      if (V.fase === 'chegando') {
+        const S = V.rota[V.seg];
+        V.u += dt * S.vel / S.c.getLength();
+        if (S.re && !V.bipou) { V.bipou = true; aoEvento({ tipo: 're' }); }
+        if (V.u >= 1) { V.seg++; V.u = 0; if (V.seg >= V.rota.length) { V.seg = V.rota.length - 1; V.u = 1; V.fase = V.lago ? 'enchendo' : 'abrindo'; V.t = 0; aoEvento({ tipo: 'carregando' }); } }
+        posicionaNaRota(V);
+        if (ud.rodas) for (const r of ud.rodas) r.rotation.x += dt * S.vel * (S.re ? -2 : 2);
+      } else if (V.fase === 'abrindo') {
+        const k = Math.min(1, V.t / .9); for (const p of ud.portas) p.piv.rotation.y = p.sx * k * 1.9;
+        if (!V.abriu) { V.abriu = true; aoEvento({ tipo: 'porta' }); }
+        if (k >= 1) { V.fase = 'enchendo'; V.t = 0; V.jato = 0; poeMangueira(); aoEvento({ tipo: 'mangueira', liga: true }); }
+      } else if (V.fase === 'enchendo') {
+        const DUR = 5.5; st.descarga = Math.max(0, 1 - V.t / DUR);
+        if (!V.lago) {
+          atualizaMangueira(V, dt);
+          V.jato -= dt;
+          while (V.jato <= 0 && V.t < DUR - .6) {
+            V.jato += .045;
+            const mm = new THREE.Mesh(geoOvo, matOvo[Math.random() < .3 ? 1 : 0]); mm.position.copy(mangueira ? mangueira.g.position : vBico); faseGrupo.add(mm);
+            o.localToWorld(vAlvo.copy(ud.boca)); vAlvo.x += rnd(-.6, .6); vAlvo.z += rnd(-.2, .6);
+            efeitos.push({ tipo: 'jato', m: mm, t: 0, de: mm.position.clone(), para: vAlvo.clone(), V });
+          }
+        } else {
+          V.jato = (V.jato || 0) - dt;
+          if (V.jato <= 0 && V.t < DUR - .6) { V.jato = .12; const mm = concha(); mm.position.set(st.x, .4, st.z); faseGrupo.add(mm); o.localToWorld(vAlvo.copy(o.userData.boca)); efeitos.push({ tipo: 'jato', m: mm, t: 0, de: mm.position.clone(), para: vAlvo.clone().add(new THREE.Vector3(rnd(-.5, .5), 0, rnd(-.4, .4))), V }); }
+        }
+        if (V.t > DUR) { tiraMangueira(); aoEvento({ tipo: 'mangueira', liga: false }); V.fase = V.lago ? 'indo' : 'fechando'; V.t = 0; if (V.lago) aoEvento({ tipo: 'buzina' }); }
+      } else if (V.fase === 'fechando') {
+        const k = 1 - Math.min(1, V.t / .7); for (const p of ud.portas) p.piv.rotation.y = p.sx * k * 1.9;
+        if (V.t >= .7 && !V.fechou) { V.fechou = true; aoEvento({ tipo: 'porta' }); }
+        if (V.t > 1.3) { V.fase = 'indo'; V.t = 0; V.vel = 0; aoEvento({ tipo: 'pneu' }); }
+      } else if (V.fase === 'indo') {
+        if (V.lago) { o.rotation.y = Math.PI; o.position.z -= dt * 10; if (o.position.z < -70) { faseGrupo.remove(o); veiculo = null; st.descarga = undefined; trocaFase(); } }
+        else {
+          // patina um pouco (fumaça e tremida) e sai em disparada
+          const patinando = V.t < .8;
+          V.vel = patinando ? 1.5 : Math.min(30, V.vel + dt * 22);
+          o.position.z += dt * V.vel; o.position.x += Math.sin(V.t * 30) * (patinando ? .02 : 0);
+          o.rotation.y = patinando ? Math.sin(V.t * 25) * .03 : 0;
+          if (ud.rodas) for (const r of ud.rodas) r.rotation.x += dt * (patinando ? 40 : V.vel * 2);
+          if (V.t < 1.6 && Math.random() < dt * 25) { const w = new THREE.Vector3(rnd(-1.2, 1.2), 0, -1.6); o.localToWorld(w); fumaca(w.x, w.z); }
+          if (o.position.z > LIM + 60) { faseGrupo.remove(o); veiculo = null; st.descarga = undefined; trocaFase(); }
+        }
+      }
+      if (V.lago) o.position.y = .1 + Math.sin(t * 2) * .06;
     }
+    for (let i = fumacas.length - 1; i >= 0; i--) { const f = fumacas[i]; f.t += dt; f.m.scale.setScalar(1 + f.t * 3); f.m.position.y += dt * .8; f.m.material.opacity = Math.max(0, .7 - f.t * .5); if (f.t > 1.4) { faseGrupo.remove(f.m); fumacas.splice(i, 1); } }
     // reposição de ovos no chão
     while (ovos.length < 4 && st.evento !== 'veiculo') poeOvo();
     atualizaCesta();
@@ -466,7 +671,9 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
 
   // avançar de fase (teste): completa a meta e chama o caminhão/barco
   function completa() { if (st.evento) return; st.contador = st.meta - 1; ganha(1); }
-  return { completa, trocaFase, PEGA, get veiculo() { return veiculo; }, st, montaGranja, montaLago, atualiza, ligaLuga, tecla, ligaPiloto, desligaPiloto, aplicaAgrado, LIM, ALT_LUGA, raiz };
+  // câmera enquanto o caminhão/barco está aqui: atrás do Luga, olhando o veículo
+  function camVeiculo() { return st.fase === 'lago' ? { pos: [3.5, 6, 13], alvo: [0, .5, -1] } : { pos: [2.2, 6.5, LIM - 10.5], alvo: [.6, 1.2, LIM + 3] }; }
+  return { completa, camVeiculo, trocaFase, PEGA, get veiculo() { return veiculo; }, st, montaGranja, montaLago, atualiza, ligaLuga, tecla, ligaPiloto, desligaPiloto, aplicaAgrado, LIM, ALT_LUGA, raiz };
 }
 
 // clone de personagem com esqueleto (sem precisar importar o SkeletonUtils aqui)

@@ -185,7 +185,7 @@ async function agradecimento(lista) {
   const juntos = nomes.length === 1 ? nomes[0] : nomes.slice(0, -1).join(', ') + ' e ' + nomes[nomes.length - 1];
   if (lista[0].efeito === 'atrapalha') {
     const abertura = daPilha('bronca', BRONCAS)(juntos, nomes.length > 1);
-    const p = `Alguém do chat acabou de mandar a raposa roubar os ${lista[0].ovos >= 100 ? 'muitos ' : ''}ovos da sua cesta (é brincadeira do jogo). Escreva SÓ UMA frase curta (até 18 palavras), indignada e engraçada, de velho rabugento que perdeu os ovos, sem xingar, sem dizer nome de ninguém e sem dizer nome de presente. Ex.: "Agora vou ter que catar tudo de novo, com essa minha coluna!". Não repita: ${sessao.agrados.join(' | ') || 'nada'}`;
+    const p = `Alguém do chat acabou de mandar a raposa comer os ${lista[0].ovos >= 100 ? 'muitos ' : ''}ovos da sua cesta (é brincadeira do jogo). Escreva SÓ UMA frase curta (até 18 palavras), indignada e engraçada, de velho rabugento que perdeu os ovos, brigando com a raposa ou reclamando do prejuízo, sem xingar, sem dizer nome de ninguém e sem dizer nome de presente. Ex.: "Agora vou ter que catar tudo de novo, com essa minha coluna!". Não repita: ${sessao.agrados.join(' | ') || 'nada'}`;
     let resto = (await chamaIA(p, 70)).replace(/^["“]|["”]$/g, '').trim();
     if (!resto) resto = daPilha('broncaResto', BRONCA_RESTO);
     return abertura + ' ' + semPresente(resto);
@@ -212,7 +212,10 @@ function efeitoDoAgrado(nome, moedas, qtd) {
   return { tipo: 'ajuda', qtd: Math.max(10, Math.round((moedas || 1) * 10)) * q }; // outros agrados também ajudam
 }
 const BRONCAS = [
-  (n, v) => `${n}, ${v ? 'seus' : 'seu'} sem-vergonha! Mandou a raposa levar meus ovos!`,
+  (n) => `Xô, raposa safada! Larga meus ovos! E você, ${n}, que soltou essa bicha!`,
+  (n) => `Sai daqui, raposa! Vai comer ovo na casa do ${n}, que foi quem te chamou!`,
+  (n) => `Raposa desgraçada, cuspe esse ovo! ${n}, isso é coisa que se faça?`,
+  (n, v) => `${n}, ${v ? 'seus' : 'seu'} sem-vergonha! Mandou a raposa comer meus ovos!`,
   (n) => `Eu vi, ${n}! Foi você que soltou essa raposa!`,
   (n) => `${n}, isso é coisa que se faça com um velho trabalhador?`,
   (n) => `Ô ${n}, você vai me pagar cada ovo, viu?`,
