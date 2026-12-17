@@ -48,6 +48,26 @@ app.get('/foto', async (req, res) => {
     res.set('Content-Type', f.tipo); res.set('Cache-Control', 'public, max-age=86400'); res.send(f.buf);
   } catch { res.status(502).end(); }
 });
+// diagnóstico da voz: abra /voz-teste no navegador para saber se a voz do Luga (Fish Audio) está funcionando
+app.get('/voz-teste', async (req, res) => {
+  res.type('text/html; charset=utf-8');
+  const linha = (ok, t) => `<p style="font:20px Arial;color:${ok ? '#15803d' : '#b91c1c'}">${ok ? '✅' : '❌'} ${t}</p>`;
+  let html = '<h2 style="font-family:Arial">Teste da voz do Luga</h2>';
+  html += linha(!!FISH_API_KEY, FISH_API_KEY ? 'Chave da Fish Audio (FISH_API_KEY) cadastrada no Render.' : 'Falta a chave FISH_API_KEY no Render (Environment).');
+  html += linha(!!sessao.voz, sessao.voz ? `ID da voz em uso: <b>${String(sessao.voz).replace(/[^\w-]/g, '')}</b>` : 'Falta o ID da voz (FISH_VOICE_ID no Render).');
+  if (FISH_API_KEY && sessao.voz) {
+    try {
+      const r = await fetch('https://api.fish.audio/v1/tts', { method: 'POST', signal: AbortSignal.timeout(40000), headers: { Authorization: `Bearer ${FISH_API_KEY}`, 'Content-Type': 'application/json', model: FISH_MODEL }, body: JSON.stringify({ text: 'Oi, eu sou o Luga.', reference_id: sessao.voz, format: 'mp3' }) });
+      if (r.ok) html += linha(true, 'A Fish Audio respondeu: a voz do Luga está funcionando.');
+      else {
+        const motivo = { 401: 'a chave FISH_API_KEY está errada ou foi apagada na Fish Audio', 402: 'acabaram os créditos/saldo da conta na Fish Audio', 403: 'a conta da Fish Audio não tem permissão para esse modelo de voz', 404: 'o ID da voz não existe (confira o FISH_VOICE_ID)', 429: 'limite de uso da Fish Audio atingido por agora (espere um pouco ou veja o plano)' }[r.status] || 'erro da Fish Audio';
+        html += linha(false, `A Fish Audio recusou (código ${r.status}): ${motivo}. Enquanto isso o jogo usa a voz reserva da Microsoft.`);
+        html += `<pre style="white-space:pre-wrap;color:#555">${(await r.text()).slice(0, 300).replace(/</g, '&lt;')}</pre>`;
+      }
+    } catch (e) { html += linha(false, 'Não consegui falar com a Fish Audio: ' + String(e.message).replace(/</g, '&lt;')); }
+  }
+  res.send(html);
+});
 app.get('/audio/:id', (req, res) => {
   const a = audios.get(req.params.id);
   if (!a) return res.status(404).end();
