@@ -110,6 +110,53 @@ export function barco() {
   g.userData = { boca: new THREE.Vector3(0, 1.4, 1.1) };
   return g;
 }
+// caranguejo (ladrão de conchas da lagoa): anda de lado, belisca com as garras
+function caranguejo() {
+  const g = new THREE.Group(), corpo = new THREE.Group(); g.add(corpo);
+  const verm = M('#e0452b'), claro = M('#f07a4a');
+  const casco = new THREE.Mesh(new THREE.SphereGeometry(.32, 14, 10), verm); casco.scale.set(1.25, .55, 1); casco.position.y = .32; corpo.add(casco);
+  const barriga = new THREE.Mesh(new THREE.SphereGeometry(.3, 12, 8), claro); barriga.scale.set(1.15, .3, .9); barriga.position.y = .26; corpo.add(barriga);
+  const olhos = [];
+  for (const sx of [-1, 1]) {
+    const haste = new THREE.Mesh(new THREE.CylinderGeometry(.025, .025, .2, 6), verm); haste.position.set(sx * .1, .5, .2); corpo.add(haste);
+    const olho = new THREE.Mesh(new THREE.SphereGeometry(.06, 10, 8), M('#ffffff', { flatShading: false })); olho.position.set(sx * .1, .62, .22); corpo.add(olho);
+    const pupila = new THREE.Mesh(new THREE.SphereGeometry(.032, 8, 6), M('#111', { flatShading: false })); pupila.position.set(sx * .1, .63, .275); corpo.add(pupila); olhos.push(olho);
+  }
+  // garras (pinças) na frente
+  const garras = [];
+  for (const sx of [-1, 1]) {
+    const braco = new THREE.Group(); braco.position.set(sx * .3, .32, .22); corpo.add(braco);
+    const b1 = new THREE.Mesh(new THREE.CylinderGeometry(.04, .05, .25, 6), verm); b1.rotation.x = Math.PI / 2; b1.position.z = .12; braco.add(b1);
+    const mao = new THREE.Group(); mao.position.z = .28; braco.add(mao);
+    const palma = new THREE.Mesh(new THREE.SphereGeometry(.1, 10, 8), verm); palma.scale.set(1, .8, 1.3); mao.add(palma);
+    const dedoA = new THREE.Mesh(new THREE.ConeGeometry(.05, .2, 6), verm); dedoA.rotation.x = Math.PI / 2; dedoA.position.set(0, .04, .15); mao.add(dedoA);
+    const dedoPiv = new THREE.Group(); dedoPiv.position.set(0, -.02, .06); mao.add(dedoPiv);
+    const dedoB = new THREE.Mesh(new THREE.ConeGeometry(.04, .17, 6), claro); dedoB.rotation.x = Math.PI / 2; dedoB.position.z = .09; dedoPiv.add(dedoB);
+    garras.push({ braco, dedoPiv, sx, mao });
+  }
+  // perninhas (3 de cada lado)
+  const pernas = [];
+  for (const sx of [-1, 1]) for (let i = 0; i < 3; i++) {
+    const piv = new THREE.Group(); piv.position.set(sx * .3, .28, .08 - i * .14); corpo.add(piv);
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(.02, .015, .32, 5), verm); p.position.set(sx * .12, -.12, 0); p.rotation.z = sx * .9; piv.add(p);
+    pernas.push({ piv, sx, fase: i * 2.1 + (sx > 0 ? 1 : 0) });
+  }
+  const pilha = new THREE.Group(); pilha.position.y = .45; corpo.add(pilha); // conchas roubadas em cima do casco
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  g.userData = { corpo, garras, pernas, pilha };
+  return g;
+}
+function animaCaranguejo(g, t, andando, beliscando) {
+  const u = g.userData;
+  for (const p of u.pernas) p.piv.rotation.x = andando ? Math.sin(t * 22 + p.fase) * .5 : Math.sin(t * 3 + p.fase) * .05;
+  u.corpo.position.y = andando ? Math.abs(Math.sin(t * 22)) * .03 : 0;
+  for (const gr of u.garras) {
+    const k = beliscando ? Math.sin(t * 14 + (gr.sx > 0 ? 1.6 : 0)) : Math.sin(t * 2 + gr.sx);
+    gr.dedoPiv.rotation.x = .1 + Math.max(0, k) * .5;
+    gr.braco.rotation.x = beliscando ? -.25 + Math.max(0, k) * .25 : -.1;
+    gr.braco.rotation.y = gr.sx * (beliscando ? .15 : .3);
+  }
+}
 function galinha() {
   const g = new THREE.Group();
   const corpo = new THREE.Mesh(new THREE.SphereGeometry(.22, 10, 8), M(Math.random() < .3 ? '#b5651d' : '#fbfaf5')); corpo.scale.set(1, .9, 1.25); corpo.position.y = .3; g.add(corpo);
@@ -352,6 +399,14 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
     const tira = Math.min(qtd, Math.floor(st.contador));
     if (ladrao) { ladrao.tira += tira; return; }
     if (tira <= 0) { aoEvento({ tipo: 'uivo' }); return; }
+    if (st.fase === 'lago') {
+      const m = caranguejo(); m.scale.setScalar(1.3);
+      const lado = Math.random() < .5 ? -1 : 1; m.position.set(st.x + lado * 11, 0, st.z + rnd(-2, 2));
+      faseGrupo.add(m);
+      ladrao = { m, mixer: null, caranguejo: true, y0: 0, fase: 'vem', tira, comidos: 0, t: 0, prox: 0 };
+      st.raposa = ladrao; aoEvento({ tipo: 'uivo', bicho: 'caranguejo' });
+      return;
+    }
     const g = await carregaModelo('raposa'); if (!g) { st.contador = Math.max(0, st.contador - tira); return; }
     const m = cloneSkinned(g.scene); m.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
     const b = new THREE.Box3().setFromObject(m, true); m.scale.setScalar(.9 / (b.max.y - b.min.y || 1)); m.updateMatrixWorld(true);
@@ -561,6 +616,9 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
       } else if (e.tipo === 'comido') {
         e.t += dt * 3.2;
         if (e.t < 1) { e.m.position.lerpVectors(e.de, e.boca, e.t); e.m.position.y += Math.sin(e.t * Math.PI) * .7; }
+        else if (e.caranguejo) { // concha vai para a pilha nas costas do caranguejo
+          const u = e.caranguejo.userData; faseGrupo.remove(e.m); const n = u.pilha.children.length; e.m.position.set(rnd(-.15, .15), n * .045, rnd(-.12, .12)); e.m.rotation.y = rnd(0, 6); e.m.scale.setScalar(.8); u.pilha.add(e.m); efeitos.splice(i, 1); aoEvento({ tipo: 'nhac', bicho: 'caranguejo' });
+        }
         else { e.m.position.copy(e.boca); const k = (e.t - 1) / .5; e.m.scale.set(1 + k * .6, 1 - k, 1 + k * .6); if (!e.nhac) { e.nhac = true; aoEvento({ tipo: 'nhac' }); } if (k >= 1) { faseGrupo.remove(e.m); efeitos.splice(i, 1); } }
       } else if (e.tipo === 'rouba') {
         e.t += dt * 2.5; if (e.t < 0) continue; const k = Math.min(1, e.t);
@@ -574,14 +632,16 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
       }
     }
     if (ladrao) {
-      const L = ladrao; L.mixer.update(dt); L.t += dt;
+      const L = ladrao; if (L.mixer) L.mixer.update(dt); L.t += dt;
+      if (L.caranguejo) { animaCaranguejo(L.m, t, L.fase !== 'come', L.fase === 'come'); L.m.position.y = naAgua(L.m.position.x, L.m.position.z) ? -.18 + Math.sin(t * 3) * .03 : 0; }
       // a raposa para do lado do Luga, de frente pra ele, um pouco para a câmera
       const lado = L.m.position.x < st.x ? -1 : 1;
       const px = st.x + lado * 1.7, pz = st.z + .9;
       if (L.fase === 'vem' || L.fase === 'foge') {
         const ax = L.fase === 'vem' ? px : L.m.position.x + L.fx, az = L.fase === 'vem' ? pz : L.m.position.z + L.fz;
         const dx = ax - L.m.position.x, dz = az - L.m.position.z, d = Math.hypot(dx, dz);
-        if (d > .01) { L.m.position.x += dx / d * dt * 7.5; L.m.position.z += dz / d * dt * 7.5; L.m.rotation.y = Math.atan2(dx, dz); }
+        const vel = L.caranguejo ? 5.5 : 7.5;
+        if (d > .01) { L.m.position.x += dx / d * dt * vel; L.m.position.z += dz / d * dt * vel; L.m.rotation.y = Math.atan2(dx, dz) + (L.caranguejo ? Math.PI / 2 : 0); }
         if (L.fase === 'vem' && d < .25) { L.fase = 'come'; L.t = 0; if (L.correr) L.correr.fadeOut(.15); if (L.comer) { L.comer.reset().fadeIn(.15).play(); L.comer.timeScale = 2.2; } }
         if (L.fase === 'foge' && L.t > 4) { faseGrupo.remove(L.m); ladrao = null; st.raposa = null; }
       } else if (L.fase === 'come') {
@@ -592,9 +652,9 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
         L.prox -= dt;
         if (L.comidos < mostrar && L.prox <= 0) {
           L.prox = .28;
-          const boca = new THREE.Vector3(Math.sin(L.m.rotation.y) * .42, .06, Math.cos(L.m.rotation.y) * .42).add(L.m.position);
+          const boca = L.caranguejo ? new THREE.Vector3(Math.sin(L.m.rotation.y) * .7, .5, Math.cos(L.m.rotation.y) * .7).add(L.m.position) : new THREE.Vector3(Math.sin(L.m.rotation.y) * .42, .06, Math.cos(L.m.rotation.y) * .42).add(L.m.position);
           const mm = st.fase === 'lago' ? concha() : new THREE.Mesh(geoOvo, matOvo[L.comidos % 3 ? 0 : 1]); mm.position.copy(cestaW); faseGrupo.add(mm);
-          efeitos.push({ tipo: 'comido', m: mm, t: 0, de: cestaW.clone(), boca });
+          efeitos.push({ tipo: 'comido', m: mm, t: 0, de: L.caranguejo ? new THREE.Vector3(st.x, .3, st.z) : cestaW.clone(), boca, caranguejo: L.caranguejo ? L.m : null });
           const parte = Math.floor(L.tira / mostrar) + (L.comidos < L.tira % mostrar ? 1 : 0);
           st.contador = Math.max(0, st.contador - parte); st.total = Math.max(0, st.total - parte);
           L.comidos++;
@@ -603,6 +663,7 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
           aoEvento({ tipo: 'roubado', qtd: L.tira });
           L.fase = 'foge'; L.t = 0; const a = Math.atan2(L.m.position.x - st.x, L.m.position.z - st.z); L.fx = Math.sin(a) * 50; L.fz = Math.cos(a) * 50 - 20;
           if (L.comer) L.comer.fadeOut(.15); if (L.correr) L.correr.reset().fadeIn(.15).play();
+          if (L.caranguejo) { L.fx *= .6; L.fz = Math.abs(L.fz) * -1; }
         }
       }
     }

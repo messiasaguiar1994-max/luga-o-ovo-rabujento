@@ -184,10 +184,11 @@ async function agradecimento(lista) {
   const nomes = lista.map(i => limpaNome(i.nome, i.arroba));
   const juntos = nomes.length === 1 ? nomes[0] : nomes.slice(0, -1).join(', ') + ' e ' + nomes[nomes.length - 1];
   if (lista[0].efeito === 'atrapalha') {
-    const abertura = daPilha('bronca', BRONCAS)(juntos, nomes.length > 1);
-    const p = `Alguém do chat acabou de mandar a raposa comer os ${lista[0].ovos >= 100 ? 'muitos ' : ''}ovos da sua cesta (é brincadeira do jogo). Escreva SÓ UMA frase curta (até 18 palavras), indignada e engraçada, de velho rabugento que perdeu os ovos, brigando com a raposa ou reclamando do prejuízo, sem xingar, sem dizer nome de ninguém e sem dizer nome de presente. Ex.: "Agora vou ter que catar tudo de novo, com essa minha coluna!". Não repita: ${sessao.agrados.join(' | ') || 'nada'}`;
+    const lagoa = sessao.fase === 'lago';
+    const abertura = daPilha(lagoa ? 'broncaLago' : 'bronca', lagoa ? BRONCAS_LAGO : BRONCAS)(juntos, nomes.length > 1);
+    const p = `Alguém do chat acabou de mandar ${lagoa ? 'um caranguejo roubar as' : 'a raposa comer os'} ${lista[0].ovos >= 100 ? 'muitos ' : ''}${lagoa ? 'conchas que você catou na lagoa' : 'ovos da sua cesta'} (é brincadeira do jogo). Escreva SÓ UMA frase curta (até 18 palavras), indignada e engraçada, de velho rabugento que perdeu ${lagoa ? 'as conchas' : 'os ovos'}, brigando com ${lagoa ? 'o caranguejo' : 'a raposa'} ou reclamando do prejuízo, sem xingar, sem dizer nome de ninguém e sem dizer nome de presente. Ex.: "Agora vou ter que catar tudo de novo, com essa minha coluna!". Não repita: ${sessao.agrados.join(' | ') || 'nada'}`;
     let resto = (await chamaIA(p, 70)).replace(/^["“]|["”]$/g, '').trim();
-    if (!resto) resto = daPilha('broncaResto', BRONCA_RESTO);
+    if (!resto) resto = lagoa ? daPilha('broncaRestoLago', BRONCA_RESTO_LAGO) : daPilha('broncaResto', BRONCA_RESTO);
     return abertura + ' ' + semPresente(resto);
   }
   const varios = nomes.length > 1;
@@ -222,6 +223,13 @@ const BRONCAS = [
   (n) => `Pega ladrão! ${n}, eu sei que foi você!`,
   (n) => `${n}, a raposa é sua? Porque o prejuízo é meu!`,
 ];
+const BRONCAS_LAGO = [
+  (n) => `Larga minhas conchas, caranguejo ladrão! E você, ${n}, que chamou esse bicho!`,
+  (n) => `Ô caranguejo safado, devolve! ${n}, eu sei que foi você que mandou!`,
+  (n) => `Sai, caranguejo! Vai beliscar o ${n}, que foi quem te chamou!`,
+  (n) => `${n}, mandou um caranguejo roubar um velho no meio da lagoa? Tem coração não?`,
+];
+const BRONCA_RESTO_LAGO = ['Era a concha mais bonita da lagoa!', 'Com essa água gelada eu ainda tenho que catar tudo de novo!', 'Esse bicho anda de lado, mas rouba direitinho!'];
 const BRONCA_RESTO = ['Agora vou ter que catar tudo de novo, com essa minha coluna!', 'Era o almoço da semana inteira!', 'Assim eu não fico rico nunca!', 'Vou contar pra galinha, ela que se vire pra botar mais!'];
 const ABERTURAS_GRUPO = [
   (n) => `${n}, vocês são dos meus!`,

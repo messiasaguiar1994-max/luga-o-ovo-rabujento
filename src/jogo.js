@@ -216,8 +216,8 @@ function atualizaCameraOvos(dt, t) {
 function eventoFazenda(ev) {
   if (ev.tipo === 'ovo') { somOvo(); return; }
   if (ev.tipo === 'magico') { somMagico(ev.seq); return; }
-  if (ev.tipo === 'uivo') { somUivo(); }
-  if (ev.tipo === 'nhac') { somNhac(); return; }
+  if (ev.tipo === 'uivo') { if (ev.bicho === 'caranguejo') somCaranguejo(); else somUivo(); }
+  if (ev.tipo === 'nhac') { if (ev.bicho === 'caranguejo') somTec(); else somNhac(); return; }
   if (ev.tipo === 're') { somRe(); return; }
   if (ev.tipo === 'porta') { somPorta(); return; }
   if (ev.tipo === 'mangueira') { somMangueira(ev.liga); return; }
@@ -497,6 +497,11 @@ function somUivo() {
   g.gain.setValueAtTime(.001, t0); g.gain.linearRampToValueAtTime(.12, t0 + .25); g.gain.setValueAtTime(.12, t0 + 1.3); g.gain.exponentialRampToValueAtTime(.001, t0 + 1.9);
   o.connect(filtro); o2.connect(filtro); filtro.connect(g); g.connect(actx.destination);
   for (const x of [o, o2, lfo]) { x.start(t0); x.stop(t0 + 2); }
+}
+function somTec() { ruido(.04, .4, 3200, 3); setTimeout(() => ruido(.04, .35, 3600, 3), 70); }
+function somCaranguejo() { // tchibum + garras batendo
+  const r = ruido(.6, .3, 600, .7, 'lowpass'); if (r) r.f.frequency.exponentialRampToValueAtTime(200, r.t0 + .6);
+  for (let k = 0; k < 6; k++) setTimeout(somTec, 300 + k * 140);
 }
 function somNhac() { ruido(.09, .35, 1400, 1.5); setTimeout(() => ruido(.06, .25, 2200, 2), 50); }
 function somRe() { let k = 0; const iv = setInterval(() => { bip(1050, .22, 'square', .05); if (++k >= 6) clearInterval(iv); }, 520); }
