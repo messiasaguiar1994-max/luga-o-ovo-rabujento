@@ -78,13 +78,13 @@ if (OVOS) (async () => {
     const [g, ga] = await Promise.all([carregador.loadAsync('models/luga_mx.glb'), carregador.loadAsync('models/luga_anims.glb')]);
     const m = g.scene; const b = new THREE.Box3().setFromObject(m); m.scale.setScalar(fazenda.ALT_LUGA / (b.max.y - b.min.y)); m.updateMatrixWorld(true);
     const rt = preparaRetarget(m);
-    luga.obj = new THREE.Group(); luga.obj.add(m); m.position.y = -new THREE.Box3().setFromObject(m).min.y;
+    luga.obj = new THREE.Group(); luga.pivo = new THREE.Group(); luga.obj.add(luga.pivo); luga.pivo.add(m); m.position.y = -new THREE.Box3().setFromObject(m).min.y; luga.y0 = m.position.y; luga.modelo = m;
     m.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
     scene.add(luga.obj);
     luga.mixer = new THREE.AnimationMixer(m);
     for (const c of ga.animations) {
       const a = luga.mixer.clipAction(converteClipe(c, rt));
-      if (['comemorando', 'gesto_bravo', 'reacao_pequena_de_frente', 'pulo', 'empolgado'].includes(c.name)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
+      if (['comemorando', 'gesto_bravo', 'reacao_pequena_de_frente', 'pulo'].includes(c.name)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
       luga.acoes[c.name] = a;
     }
     for (const [ap, nome] of Object.entries(APELIDO)) if (!luga.acoes[ap]) luga.acoes[ap] = luga.acoes[nome];
@@ -149,6 +149,7 @@ const fazenda = criarFazenda({ scene, loader: carregador, relata: (t) => relata(
 window.__fz = fazenda;
 if (OVOS) { scene.fog = new THREE.Fog(0xdff0ff, 40, 110); fazenda.montaGranja(); }
 let ociosoDesde = 0, gestoAte = 0, gesto = '';
+const LAGO = { rolo: Math.PI, sinal: -1, h: .35, yNada: 0, yParado: -.6, parado: ['conversando', 'discutindo', 'conversando_2', 'nao_irritado'] };
 function atualizaLugaOvos(dt, t) {
   const st = fazenda.st;
   fazenda.atualiza(dt, t);
@@ -164,9 +165,9 @@ function atualizaLugaOvos(dt, t) {
     quer = null;
   } else if (gestoAte > t) quer = gesto;
   else if (st.evento === 'veiculo' && st.andando) quer = lago ? 'nadando' : 'andando';
-  else if (luga.modo === 'feliz' || st.evento === 'veiculo') quer = lago ? 'boiando_na_agua' : (luga.modo === 'feliz' ? 'danca_da_galinha' : 'comemorando');
+  else if (luga.modo === 'feliz' || st.evento === 'veiculo') quer = lago ? 'empolgado' : (luga.modo === 'feliz' ? 'danca_da_galinha' : 'comemorando');
   else if (st.andando) { quer = lago ? 'nadando' : 'andando'; ociosoDesde = t; }
-  else if (lago) quer = 'boiando_na_agua';
+  else if (lago) { const L = (window.__lagoCfg || LAGO).parado; quer = L[Math.floor(t / 6) % L.length]; }
   else {
     // parado: fica gesticulando como se estivesse conversando com o chat
     const parado = t - ociosoDesde;
@@ -179,7 +180,13 @@ function atualizaLugaOvos(dt, t) {
   const viraPra = (st.andando || st.pegando) ? st.dir : 0;
   let dd = viraPra - luga.obj.rotation.y; while (dd > Math.PI) dd -= 6.283; while (dd < -Math.PI) dd += 6.283;
   luga.obj.rotation.y += dd * Math.min(1, dt * (st.andando ? 10 : 3));
-  const yAgua = lago ? (st.andando ? -.55 : -.95) : 0;
+  const LC = window.__lagoCfg || LAGO;
+  // nadando de costas: gira o corpo no eixo da direção (barriga pra cima)
+  // + inclina a barriga um pouco para a câmera quando nada de lado, para o chat ver o rosto
+  const rolo = lago && st.andando ? LC.rolo + LC.sinal * Math.atan2(-Math.sin(luga.obj.rotation.y) * .9, 1) : 0;
+  luga.pivo.position.y = LC.h; luga.modelo.position.y = luga.y0 - LC.h;
+  luga.pivo.rotation.z += (rolo - luga.pivo.rotation.z) * Math.min(1, dt * 6);
+  const yAgua = lago ? (st.andando ? LC.yNada : LC.yParado) : 0;
   luga.yAgua = (luga.yAgua ?? yAgua) + (yAgua - (luga.yAgua ?? yAgua)) * Math.min(1, dt * 4);
   luga.obj.position.set(st.x, st.y + luga.yAgua + .02, st.z); luga.z = st.z;
   sol.position.set(st.x - 6, 14, st.z + 6); sol.target.position.set(st.x, 0, st.z);
@@ -203,6 +210,7 @@ function atualizaCameraOvos(dt, t) {
 }
 function eventoFazenda(ev) {
   if (ev.tipo === 'ovo') { somOvo(); return; }
+  if (ev.tipo === 'magico') { somMagico(ev.seq); return; }
   if (ev.tipo === 'plimSuave') { somOvo(true); return; }
   if (ev.tipo === 'cocorico') { cocorico(); return; }
   if (ev.tipo === 'fadeIn') { const f = document.getElementById('fade'); f.style.opacity = 1; setTimeout(() => f.style.opacity = 0, 1600); return; }
@@ -448,6 +456,15 @@ function confeteOff() { }
 function bip(freq, dur, tipo = 'sine', vol = .25) {
   if (!somDaFala || !actx || actx.state !== 'running') return;
   try { const t0 = actx.currentTime, o = actx.createOscillator(), g = actx.createGain(); o.type = tipo; o.frequency.setValueAtTime(freq, t0); g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(.001, t0 + dur); o.connect(g); g.connect(actx.destination); o.start(t0); o.stop(t0 + dur + .02); return { o, t0 }; } catch { }
+}
+// plim mágico: notas subindo numa escala alegre a cada ovo que aparece (limitado para não embolar)
+let ultMagico = 0;
+const NOTAS_MAGICAS = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
+function somMagico(seq) {
+  const agora = performance.now(); if (agora - ultMagico < 55) return; ultMagico = agora;
+  const f = 880 * Math.pow(2, NOTAS_MAGICAS[seq % NOTAS_MAGICAS.length] / 12);
+  const a = bip(f, .22, 'sine', .09); if (a) a.o.frequency.exponentialRampToValueAtTime(f * 1.5, a.t0 + .05);
+  const b = bip(f * 2, .12, 'triangle', .03);
 }
 function somOvo(suave) { const a = bip(suave ? 1500 : 1180, .12, 'sine', suave ? .07 : .14); if (a) a.o.frequency.exponentialRampToValueAtTime(suave ? 2000 : 1760, a.t0 + .1); }
 function cocorico() { if (Math.random() < .5) return; const a = bip(620, .25, 'triangle', .05); if (a) { a.o.frequency.setValueAtTime(820, a.t0 + .08); a.o.frequency.setValueAtTime(560, a.t0 + .16); } }

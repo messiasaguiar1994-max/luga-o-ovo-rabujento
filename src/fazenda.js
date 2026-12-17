@@ -106,7 +106,7 @@ function cesta() {
 // ------------------------------------------------------------------ o jogo
 export function criarFazenda({ scene, loader, relata, aoEvento }) {
   const raiz = new THREE.Group(); scene.add(raiz);
-  const st = { fase: 'granja', dia: 1, total: 0, contador: 0, meta: META, x: 0, z: 4, y: 0, vy: 0, dir: 0, andando: false, piloto: false, pilotoAte: 0, evento: null, eventoAte: 0, marcos: new Set(), teclas: {} };
+  const st = { fase: 'granja', dia: 1, total: 0, contador: 0, meta: META, x: 0, z: 4, y: 0, vy: 0, dir: 0, andando: false, piloto: false, pilotoAte: 0, evento: null, eventoAte: 0, marcos: new Set(), teclas: {}, aparecer: 0, pressa: 1 };
   const colisores = []; // [x, z, raio]
   let ovos = [], galinhas = [], bichos = [], alvos = null, veiculo = null, agua = null;
   const prontos = {};
@@ -228,6 +228,7 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
     m.position.set(x, st.fase === 'lago' ? .05 : .14, z); m.rotation.y = Math.random() * 6; m.castShadow = true;
     faseGrupo.add(m); ovos.push({ m, fase: Math.random() * 6 });
   }
+  const geoBrilho = new THREE.RingGeometry(.05, .16, 16), matBrilho = new THREE.MeshBasicMaterial({ color: 0xfff3a0, transparent: true, opacity: .9, side: THREE.DoubleSide, depthWrite: false });
   function maxNoChao() { return st.fase === 'lago' ? 18 : 16; }
 
   // ---------------- Luga
@@ -282,7 +283,24 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
     ladrao = { m, mixer, y0, fase: 'vem', tira, t: 0, saco: [] };
   }
   function aplicaAgrado(ef) { // { tipo:'ajuda'|'atrapalha', qtd }
-    if (ef.tipo === 'ajuda') chuva(ef.qtd); else roubo(ef.qtd);
+    if (ef.tipo === 'ajuda') st.aparecer += ef.qtd; else roubo(ef.qtd);
+  }
+  // ovos de agrado: surgem por mágica, um a um, espalhados perto do Luga, para ele catar
+  const MAX_MAGICOS = 260;
+  let proxMagico = 0, seqMagico = 0;
+  function surgeOvo() {
+    let x, z;
+    for (let k = 0; k < 25; k++) {
+      const a = Math.random() * 6.283, r = rnd(1.2, 7.5);
+      x = Math.max(-LIM + .8, Math.min(LIM - .8, st.x + Math.sin(a) * r)); z = Math.max(-LIM + .8, Math.min(LIM - .8, st.z - 1.5 + Math.cos(a) * r * 1.2));
+      if (livre(x, z, .5)) break;
+    }
+    poeOvo(x, z);
+    const o = ovos[ovos.length - 1]; o.presente = true; o.surge = 0; o.m.scale.setScalar(.01);
+    // brilho em volta
+    const b = new THREE.Mesh(geoBrilho, matBrilho.clone()); b.position.set(x, .25, z); b.rotation.x = -Math.PI / 2; faseGrupo.add(b);
+    efeitos.push({ tipo: 'brilho', m: b, t: 0 });
+    aoEvento({ tipo: 'magico', seq: seqMagico++ });
   }
 
   // ---------------- caminhão (ou barco) a cada 1000
@@ -297,6 +315,7 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
   }
   async function trocaFase() {
     if (st.pegando) { faseGrupo.remove(st.pegando.m); st.pegando = null; }
+    st.aparecer += ovos.filter(o => o.presente).length; // ovos de agrado que sobraram no chão reaparecem na próxima fase
     const proxima = st.fase === 'granja' ? 'lago' : 'granja';
     aoEvento({ tipo: 'fadeIn' });
     await new Promise(r => setTimeout(r, 900));
@@ -309,6 +328,14 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
   const v = new THREE.Vector3();
   let proxOvo = 0, mixVel = 0;
   function atualiza(dt, t) {
+    // ovos mágicos aparecendo (quanto mais na fila, mais rápido aparecem)
+    if (st.aparecer > 0 && st.evento !== 'veiculo' && !st.trocando && ovos.length < MAX_MAGICOS) {
+      proxMagico -= dt;
+      while (proxMagico <= 0 && st.aparecer > 0 && ovos.length < MAX_MAGICOS) { surgeOvo(); st.aparecer--; proxMagico += 1 / Math.min(30, 7 + st.aparecer / 6); }
+    } else { proxMagico = 0; if (!st.aparecer) seqMagico = 0; }
+    for (const o of ovos) if (o.surge !== undefined && o.surge < 1) { o.surge = Math.min(1, o.surge + dt * 4); const k = o.surge; o.m.scale.setScalar(k < .7 ? k / .7 * 1.25 : 1.25 - (k - .7) / .3 * .25); }
+    // muitos ovos no chão: o Luga cata mais rápido
+    st.pressa = 1 + Math.min(2, Math.max(0, ovos.length - 6) / 20);
     // água ondulando
     if (agua) { const p = agua.geometry.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i); p.setZ(i, Math.sin(x * .6 + t * 1.4) * .05 + Math.cos(y * .5 + t * 1.1) * .05); } p.needsUpdate = true; agua.geometry.computeVertexNormals(); }
     // galinhas ciscando e botando ovo
@@ -344,7 +371,7 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
       }
     }
     const len = Math.hypot(mx, mz);
-    const vel = st.fase === 'lago' ? 2.1 : 2.6;
+    const vel = (st.fase === 'lago' ? 2.1 : 2.6) * (1 + (st.pressa - 1) * .45);
     st.andando = len > .01;
     if (st.andando) {
       mx /= len; mz /= len;
@@ -376,14 +403,17 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
     // efeitos (ovo voando para a cesta, chuva de ovos, raposa)
     const cestaW = new THREE.Vector3(); if (cestaObj && cestaObj.visible) cestaObj.getWorldPosition(cestaW); else cestaW.set(st.x, 1, st.z);
     if (st.pegando) {
-      const P = st.pegando; P.t += dt;
+      const P = st.pegando; P.t += dt * st.pressa;
       if (P.t > PEGA.mao && P.t < PEGA.solta) maoDir.getWorldPosition(P.m.position);
       else if (P.t >= PEGA.solta) { const k = Math.min(1, (P.t - PEGA.solta) / (PEGA.fim - PEGA.solta)); if (!P.ini) P.ini = P.m.position.clone(); P.m.position.lerpVectors(P.ini, cestaW, k); P.m.position.y += Math.sin(k * Math.PI) * .25; }
       if (P.t >= PEGA.fim) { faseGrupo.remove(P.m); st.pegando = null; ganha(1); }
     }
     for (let i = efeitos.length - 1; i >= 0; i--) {
       const e = efeitos[i];
-      if (e.tipo === 'voa') {
+      if (e.tipo === 'brilho') {
+        e.t += dt * 2.2; const k = Math.min(1, e.t); e.m.scale.setScalar(1 + k * 4); e.m.material.opacity = .9 * (1 - k);
+        if (k >= 1) { faseGrupo.remove(e.m); efeitos.splice(i, 1); }
+      } else if (e.tipo === 'voa') {
         e.t += dt * 3; const k = Math.min(1, e.t);
         e.m.position.lerpVectors(e.de, cestaW, k); e.m.position.y += Math.sin(k * Math.PI) * .8; e.m.scale.setScalar(1 - k * .5);
         if (k >= 1) { faseGrupo.remove(e.m); efeitos.splice(i, 1); }
@@ -436,7 +466,7 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
 
   // avançar de fase (teste): completa a meta e chama o caminhão/barco
   function completa() { if (st.evento) return; st.contador = st.meta - 1; ganha(1); }
-  return { completa, PEGA, get veiculo() { return veiculo; }, st, montaGranja, montaLago, atualiza, ligaLuga, tecla, ligaPiloto, desligaPiloto, aplicaAgrado, LIM, ALT_LUGA, raiz };
+  return { completa, trocaFase, PEGA, get veiculo() { return veiculo; }, st, montaGranja, montaLago, atualiza, ligaLuga, tecla, ligaPiloto, desligaPiloto, aplicaAgrado, LIM, ALT_LUGA, raiz };
 }
 
 // clone de personagem com esqueleto (sem precisar importar o SkeletonUtils aqui)
