@@ -181,10 +181,10 @@ function atualizaCameraOvos(dt, t) {
     camAlvo.lerp(tmp.set(0, .5, fazenda.LIM + 1.5), 1 - Math.exp(-dt * 2));
     camera.position.copy(camPos); camera.lookAt(camAlvo); return;
   }
-  tmp.set(st.x * .85, perto ? 6.2 : 7.6, st.z + (perto ? 7 : 8.6));
+  tmp.set(st.x * .85, perto ? 3.6 : 4.6, st.z + (perto ? 6.6 : 8));
   if (!camIni) { camPos.copy(tmp); camIni = true; }
   camPos.lerp(tmp, 1 - Math.exp(-dt * 2.5));
-  camAlvo.lerp(tmp.set(st.x * .95, .9, st.z + .6), 1 - Math.exp(-dt * 4));
+  camAlvo.lerp(tmp.set(st.x * .95, 1.1, st.z - .4), 1 - Math.exp(-dt * 4));
   camera.position.copy(camPos); camera.lookAt(camAlvo);
   if (camera.fov !== 55) { camera.fov = 55; camera.updateProjectionMatrix(); }
 }
