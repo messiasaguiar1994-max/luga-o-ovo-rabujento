@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { montaTrecho, montaCeu, montaPassaros, montaCarros, TRECHO, CALCADA_X } from './cidade.js';
 import { criarCorrida, FAIXAS } from './corrida.js';
-import { criarFazenda, META } from './fazenda.js';
+import { criarFazenda, META, PEGA } from './fazenda.js';
 import { preparaRetarget, converteClipe } from './retarget.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
@@ -152,18 +152,26 @@ function atualizaLugaOvos(dt, t) {
   fazenda.atualiza(dt, t);
   const lago = st.fase === 'lago';
   let quer;
-  if (gestoAte > t) quer = gesto;
+  const ag = luga.acoes.agachando;
+  if (st.pegando && ag) {
+    // agachar: a animação é guiada pelo tempo da pegada (desce, segura, sobe)
+    const p = st.pegando.t, A = .95, B = 2.35;
+    const k = p < PEGA.desce ? p / PEGA.desce : p < PEGA.solta ? 1 : Math.max(0, 1 - (p - PEGA.solta) / (PEGA.fim - PEGA.solta));
+    if (luga.atual !== ag) { toca('agachando', .12); ag.paused = true; }
+    ag.time = A + (B - A) * (k * k * (3 - 2 * k));
+    quer = null;
+  } else if (gestoAte > t) quer = gesto;
   else if (st.evento === 'veiculo' && st.andando) quer = lago ? 'nadando' : 'andando';
   else if (luga.modo === 'feliz' || st.evento === 'veiculo') quer = lago ? 'boiando_na_agua' : (luga.modo === 'feliz' ? 'danca_da_galinha' : 'comemorando');
   else if (st.andando) { quer = lago ? 'nadando' : 'andando'; ociosoDesde = t; }
   else if (luga.falando) quer = lago ? 'boiando_na_agua' : (Math.floor(t / 6) % 2 ? 'discutindo' : 'conversando');
   else if (lago) quer = 'boiando_na_agua';
   else { const parado = t - ociosoDesde; quer = parado < 6 ? 'parado' : ['entediado', 'batendo_o_pe', 'parado', 'nao_irritado'][Math.floor(parado / 7) % 4]; }
-  if (quer === 'comemorando' && luga.atual === luga.acoes.comemorando && !luga.atual.isRunning()) quer = 'danca_da_galinha';
-  if (luga.acoes[quer] && luga.atual !== luga.acoes[quer]) toca(quer, .3);
+  if (quer && quer === 'comemorando' && luga.atual === luga.acoes.comemorando && !luga.atual.isRunning()) quer = 'danca_da_galinha';
+  if (quer && luga.acoes[quer] && luga.atual !== luga.acoes[quer]) { if (luga.atual === ag) ag.paused = false; toca(quer, .2); }
   if (luga.acoes.andando) luga.acoes.andando.timeScale = 1.25;
   // vira para onde anda; parado ou falando, vira de frente para a câmera
-  const viraPra = st.andando ? st.dir : 0;
+  const viraPra = (st.andando || st.pegando) ? st.dir : 0;
   let dd = viraPra - luga.obj.rotation.y; while (dd > Math.PI) dd -= 6.283; while (dd < -Math.PI) dd += 6.283;
   luga.obj.rotation.y += dd * Math.min(1, dt * (st.andando ? 10 : 3));
   const yAgua = lago ? (st.andando ? -.55 : -.95) : 0;
@@ -600,18 +608,42 @@ function iniciar(teste) {
   // agrado chegou: efeito na hora (ovos do céu ou raposa)
   sock.on('presente', (p) => { if (!OVOS || !p.efeito) return; fazenda.aplicaAgrado(p.efeito); etiquetaAgrado(p, p.efeito); });
   sock.on('fala', (f) => { f.onDone = () => sock.emit('tocou', f.id); recebeFala(f); });
-  if (teste) {
+  if (OVOS) montaPainelTeste(teste);
+  else if (teste) {
     const b = document.getElementById('testes'); b.style.display = 'flex';
     b.querySelector('[data-t=c]').onclick = () => sock.emit('testeComentario');
     b.querySelector('[data-t=p]').onclick = () => sock.emit('testePresente', 1);
     b.querySelector('[data-t=g]').onclick = () => sock.emit('testePresente', 50);
     for (const a of ['esq', 'pular', 'dir']) b.querySelector(`[data-t=${a}]`).onclick = () => comandoJogo(a);
-    if (OVOS) {
-      b.querySelector('[data-t=esq]').textContent = 'Raposa'; b.querySelector('[data-t=esq]').onclick = () => sock.emit('testePresente', 1, 'rosquinha');
-      b.querySelector('[data-t=pular]').textContent = 'Piloto'; b.querySelector('[data-t=pular]').onclick = () => (fazenda.st.piloto ? fazenda.desligaPiloto('jogador') : fazenda.ligaPiloto());
-      b.querySelector('[data-t=dir]').textContent = '+1000'; b.querySelector('[data-t=dir]').onclick = () => { fazenda.st.contador = Math.max(fazenda.st.contador, META - 3); };
-    }
   }
+}
+// ---------------- painel de teste do jogo dos ovos (tecla T mostra/esconde; teclas 1 a 7 funcionam sempre)
+function simulaAgrado(qual) {
+  const ef = { rosa: { tipo: 'ajuda', qtd: 10 }, capivara: { tipo: 'ajuda', qtd: 100 }, gg: { tipo: 'atrapalha', qtd: 10 }, rosquinha: { tipo: 'atrapalha', qtd: 100 } }[qual];
+  fazenda.aplicaAgrado(ef); etiquetaAgrado({ nome: 'teste' }, ef);
+  if (ef.tipo === 'atrapalha') { gesto = 'gesto_bravo'; gestoAte = performance.now() / 1000 + 2.5; } else { luga.modo = 'feliz'; confete(); setTimeout(() => { if (luga.modo === 'feliz') luga.modo = 'andar'; }, 3500); }
+  // a fala de agradecimento só acontece no MODO TESTE (na live de verdade ele não agradece um agrado de mentira)
+  if (sock && modoTeste) sock.emit('testePresente', ef.qtd, qual);
+}
+const ACOES_TESTE = [
+  ['1', '🌹 Rosa +10', () => simulaAgrado('rosa')],
+  ['2', '🦫 Capivara +100', () => simulaAgrado('capivara')],
+  ['3', 'GG −10', () => simulaAgrado('gg')],
+  ['4', '🍩 Rosquinha −100', () => simulaAgrado('rosquinha')],
+  ['5', '⏭ Próxima fase', () => fazenda.completa()],
+  ['6', '💬 Comentário', () => sock && sock.emit('testeComentario')],
+  ['7', '🤖 Piloto', () => (fazenda.st.piloto ? fazenda.desligaPiloto('jogador') : fazenda.ligaPiloto())],
+];
+function montaPainelTeste(visivel) {
+  const b = document.getElementById('testes'); b.innerHTML = '';
+  for (const [k, txt, fn] of ACOES_TESTE) { const bt = document.createElement('button'); bt.textContent = k + ' · ' + txt; bt.onclick = (e) => { fn(); e.currentTarget.blur(); }; b.appendChild(bt); }
+  b.style.display = visivel ? 'flex' : 'none';
+  addEventListener('keydown', (e) => {
+    if (e.repeat || e.target.tagName === 'INPUT') return;
+    const k = e.key.toLowerCase();
+    if (k === 't') { b.style.display = b.style.display === 'none' ? 'flex' : 'none'; return; }
+    const a = ACOES_TESTE.find(x => x[0] === k); if (a) a[2]();
+  });
 }
 document.getElementById('in-user').value = CFG.usuario;
 document.getElementById('in-voz').value = CFG.voz;

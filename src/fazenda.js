@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
+// tempos (segundos) do agachar para pegar o ovo
+export const PEGA = { desce: .45, mao: .42, solta: .72, fim: 1.05 };
 export const META = 1000;
 const LIM = 17;          // metade do tamanho da área de jogo (dentro da cerca)
 const ALT_LUGA = 1.45;   // altura do Luga em metros
@@ -229,11 +231,11 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
   function maxNoChao() { return st.fase === 'lago' ? 18 : 16; }
 
   // ---------------- Luga
-  let luga = null, cestaObj = null, maoEsq = null;
+  let luga = null, cestaObj = null, maoEsq = null, maoDir = null;
   function ligaLuga(l) {
     luga = l;
     cestaObj = cesta();
-    l.obj.traverse(o => { if (o.isBone && /LeftHand$/.test(o.name)) maoEsq = o; });
+    l.obj.traverse(o => { if (o.isBone && /LeftHand$/.test(o.name)) maoEsq = o; if (o.isBone && /RightHand$/.test(o.name)) maoDir = o; });
     if (maoEsq) { maoEsq.add(cestaObj); const s = 1 / maoEsq.getWorldScale(new THREE.Vector3()).x; cestaObj.scale.setScalar(s); cestaObj.position.set(0, .14 * s, .05 * s); }
   }
   function atualizaCesta() {
@@ -294,6 +296,7 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
     aoEvento({ tipo: 'veiculo', fase: st.fase });
   }
   async function trocaFase() {
+    if (st.pegando) { faseGrupo.remove(st.pegando.m); st.pegando = null; }
     const proxima = st.fase === 'granja' ? 'lago' : 'granja';
     aoEvento({ tipo: 'fadeIn' });
     await new Promise(r => setTimeout(r, 900));
@@ -328,7 +331,7 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
 
     // movimento do Luga
     let mx = 0, mz = 0;
-    if (st.evento === 'veiculo') { // vai até a porteira entregar
+    if (st.pegando) { /* agachado pegando o ovo: fica parado */ } else if (st.evento === 'veiculo') { // vai até a porteira entregar
       mx = 0 - st.x; mz = (LIM - 2.5) - st.z; if (Math.hypot(mx, mz) < .4) { mx = 0; mz = 0; }
     } else {
       if (st.piloto) {
@@ -357,6 +360,14 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
     for (let i = ovos.length - 1; i >= 0; i--) {
       const o = ovos[i];
       if (Math.hypot(o.m.position.x - st.x, o.m.position.z - st.z) < .75 && st.y < .6) {
+        if (st.fase === 'granja' && maoDir) {
+          // na granja ele se agacha, pega com a mão e põe na cesta (um ovo por vez)
+          if (st.pegando || st.evento === 'veiculo') continue;
+          ovos.splice(i, 1); st.pegando = { m: o.m, t: 0, de: o.m.position.clone() };
+          // vira para o ovo
+          st.dir = Math.atan2(o.m.position.x - st.x, o.m.position.z - st.z);
+          continue;
+        }
         ovos.splice(i, 1);
         efeitos.push({ tipo: 'voa', m: o.m, t: 0, de: o.m.position.clone() });
         ganha(1);
@@ -364,6 +375,12 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
     }
     // efeitos (ovo voando para a cesta, chuva de ovos, raposa)
     const cestaW = new THREE.Vector3(); if (cestaObj && cestaObj.visible) cestaObj.getWorldPosition(cestaW); else cestaW.set(st.x, 1, st.z);
+    if (st.pegando) {
+      const P = st.pegando; P.t += dt;
+      if (P.t > PEGA.mao && P.t < PEGA.solta) maoDir.getWorldPosition(P.m.position);
+      else if (P.t >= PEGA.solta) { const k = Math.min(1, (P.t - PEGA.solta) / (PEGA.fim - PEGA.solta)); if (!P.ini) P.ini = P.m.position.clone(); P.m.position.lerpVectors(P.ini, cestaW, k); P.m.position.y += Math.sin(k * Math.PI) * .25; }
+      if (P.t >= PEGA.fim) { faseGrupo.remove(P.m); st.pegando = null; ganha(1); }
+    }
     for (let i = efeitos.length - 1; i >= 0; i--) {
       const e = efeitos[i];
       if (e.tipo === 'voa') {
@@ -417,7 +434,9 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
     if (st.contador >= st.meta && !st.evento) { st.contador = st.meta; chamaVeiculo(); }
   }
 
-  return { get veiculo() { return veiculo; }, st, montaGranja, montaLago, atualiza, ligaLuga, tecla, ligaPiloto, desligaPiloto, aplicaAgrado, LIM, ALT_LUGA, raiz };
+  // avançar de fase (teste): completa a meta e chama o caminhão/barco
+  function completa() { if (st.evento) return; st.contador = st.meta - 1; ganha(1); }
+  return { completa, PEGA, get veiculo() { return veiculo; }, st, montaGranja, montaLago, atualiza, ligaLuga, tecla, ligaPiloto, desligaPiloto, aplicaAgrado, LIM, ALT_LUGA, raiz };
 }
 
 // clone de personagem com esqueleto (sem precisar importar o SkeletonUtils aqui)

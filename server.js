@@ -744,8 +744,10 @@ io.on('connection', (s) => {
     if (!s.data.teste || (live && Date.now() - ultimoEvento < 90e3)) return;
     const q = Math.max(1, Math.min(99, Number(qtd) || 1));
     const nome = 'teste_' + Math.floor(Math.random() * 900 + 100);
-    const ef = qual === 'rosquinha' ? efeitoDoAgrado('Donut', 30, 1) : q >= 30 ? efeitoDoAgrado('Capybara', 99, 1) : efeitoDoAgrado('Rose', 1, q);
-    io.emit('presente', { nome, arroba: nome, foto: '', qtd: q, efeito: ef });
+    const nomeAgrado = { rosa: 'Rose', capivara: 'Capybara', gg: 'GG', rosquinha: 'Donut' }[qual];
+    let ef;
+    if (nomeAgrado) ef = efeitoDoAgrado(nomeAgrado, 1, 1); // vindo do painel de teste do jogo (o efeito já foi feito na tela)
+    else { ef = q >= 30 ? efeitoDoAgrado('Capybara', 99, 1) : efeitoDoAgrado('Rose', 1, q); io.emit('presente', { nome, arroba: nome, foto: '', qtd: q, efeito: ef }); }
     enfileira({ tipo: 'presente', nome, foto: '', giftImg: null, qtd: q, valor: q, tamanho: q >= 30 ? 'grande' : 'pequeno', efeito: ef.tipo, ovos: ef.qtd });
   });
   s.on('log', (t) => console.log('Tela do jogo:', String(t).slice(0, 200)));
