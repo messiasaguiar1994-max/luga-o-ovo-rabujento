@@ -735,10 +735,13 @@ io.on('connection', (s) => {
     if (!teste && usuario) conectar(String(usuario).replace(/^@/, '').trim());
   });
   // botões do modo teste (só funcionam sem live conectada, para não aparecer na live)
+  // foto de mentirinha para os testes (bolinha colorida com a inicial), igual aparece a foto de quem comenta na live
+  const fotoTeste = (n) => { const cores = ['#f97316', '#0ea5e9', '#a855f7', '#22c55e', '#ef4444']; const c = cores[[...n].reduce((a, ch) => a + ch.charCodeAt(0), 0) % cores.length];
+    return 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="32" fill="${c}"/><text x="32" y="43" font-size="32" font-family="Arial" font-weight="bold" fill="#fff" text-anchor="middle">${n[0].toUpperCase()}</text></svg>`); };
   s.on('testeComentario', (txt) => {
     if (!s.data.teste || (live && Date.now() - ultimoEvento < 90e3)) return;
     const [n, t] = TESTES[testeK++ % TESTES.length];
-    enfileira({ tipo: 'comentario', nome: n, foto: '', texto: String(txt || t).slice(0, 150) });
+    enfileira({ tipo: 'comentario', nome: n, foto: fotoTeste(n), texto: String(txt || t).slice(0, 150) });
   });
   s.on('testePresente', (qtd, qual) => {
     if (!s.data.teste || (live && Date.now() - ultimoEvento < 90e3)) return;
