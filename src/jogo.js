@@ -28,7 +28,9 @@ function medePalco() {
 }
 medePalco();
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+// &hd=1: desenha com mais pixels que a tela e reduz (bordas mais lisas na live); pesa mais na placa de vídeo
+const HD = qs.get('hd') === '1';
+renderer.setPixelRatio(HD ? Math.min(2.5, Math.max(devicePixelRatio, 1) * 2) : Math.min(devicePixelRatio, 1.5));
 renderer.setSize(SW, SH);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
@@ -41,7 +43,7 @@ addEventListener('resize', () => { medePalco(); renderer.setSize(SW, SH); bw = 0
 
 scene.add(new THREE.HemisphereLight(0xeaf6ff, 0x6c8a4f, 1.6));
 const sol = new THREE.DirectionalLight(0xfff1d6, 2.4);
-sol.castShadow = true; sol.shadow.mapSize.set(1024, 1024);
+sol.castShadow = true; sol.shadow.mapSize.set(HD ? 2048 : 1024, HD ? 2048 : 1024);
 Object.assign(sol.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 1, far: 40 }); sol.shadow.bias = -.0005;
 scene.add(sol, sol.target);
 { const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), .04).texture; scene.environmentIntensity = .35; pm.dispose(); }
