@@ -164,9 +164,12 @@ function atualizaLugaOvos(dt, t) {
   else if (st.evento === 'veiculo' && st.andando) quer = lago ? 'nadando' : 'andando';
   else if (luga.modo === 'feliz' || st.evento === 'veiculo') quer = lago ? 'boiando_na_agua' : (luga.modo === 'feliz' ? 'danca_da_galinha' : 'comemorando');
   else if (st.andando) { quer = lago ? 'nadando' : 'andando'; ociosoDesde = t; }
-  else if (luga.falando) quer = lago ? 'boiando_na_agua' : (Math.floor(t / 6) % 2 ? 'discutindo' : 'conversando');
   else if (lago) quer = 'boiando_na_agua';
-  else { const parado = t - ociosoDesde; quer = parado < 6 ? 'parado' : ['entediado', 'batendo_o_pe', 'parado', 'nao_irritado'][Math.floor(parado / 7) % 4]; }
+  else {
+    // parado: fica gesticulando como se estivesse conversando com o chat
+    const parado = t - ociosoDesde;
+    quer = parado < 1.2 ? 'parado' : ['conversando', 'discutindo', 'conversando_2', 'nao_irritado', 'conversando', 'batendo_o_pe'][Math.floor((parado - 1.2) / 6) % 6];
+  }
   if (quer && quer === 'comemorando' && luga.atual === luga.acoes.comemorando && !luga.atual.isRunning()) quer = 'danca_da_galinha';
   if (quer && luga.acoes[quer] && luga.atual !== luga.acoes[quer]) { if (luga.atual === ag) ag.paused = false; toca(quer, .2); }
   if (luga.acoes.andando) luga.acoes.andando.timeScale = 1.25;
