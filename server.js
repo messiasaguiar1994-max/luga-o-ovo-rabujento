@@ -13,6 +13,10 @@ const OPENAI_MODEL = process.env.OPENAI_MODEL || 'gpt-4o-mini';
 const FISH_API_KEY = process.env.FISH_API_KEY || '';
 const FISH_MODEL = process.env.FISH_MODEL || 's2.1-pro-free';
 const FISH_VOICE_ID = process.env.FISH_VOICE_ID || '';
+// ElevenLabs (opcional): se as duas variáveis estiverem no Render, ela vira a voz principal do Luga
+const ELEVEN_API_KEY = process.env.ELEVEN_API_KEY || '';
+const ELEVEN_VOICE_ID = process.env.ELEVEN_VOICE_ID || '';
+const ELEVEN_MODEL = process.env.ELEVEN_MODEL || 'eleven_flash_v2_5';
 const EDGE_VOICE = process.env.EDGE_VOICE || 'pt-BR-AntonioNeural';
 const EULER_API_KEY = process.env.EULER_API_KEY || '';
 const MONOLOGO_SEG = Number(process.env.MONOLOGO_SEG || 25); // segundos de silêncio até ele resmungar sozinho (0 desliga)
@@ -53,6 +57,16 @@ app.get('/voz-teste', async (req, res) => {
   res.type('text/html; charset=utf-8');
   const linha = (ok, t) => `<p style="font:20px Arial;color:${ok ? '#15803d' : '#b91c1c'}">${ok ? '✅' : '❌'} ${t}</p>`;
   let html = '<h2 style="font-family:Arial">Teste da voz do Luga</h2>';
+  if (ELEVEN_API_KEY || ELEVEN_VOICE_ID) {
+    html += '<h3 style="font-family:Arial">ElevenLabs</h3>';
+    html += linha(!!ELEVEN_API_KEY, ELEVEN_API_KEY ? 'Chave ELEVEN_API_KEY cadastrada.' : 'Falta ELEVEN_API_KEY no Render.');
+    html += linha(!!ELEVEN_VOICE_ID, ELEVEN_VOICE_ID ? `ID da voz: <b>${ELEVEN_VOICE_ID.replace(/[^\w-]/g, '')}</b>` : 'Falta ELEVEN_VOICE_ID no Render.');
+    if (ELEVEN_API_KEY && ELEVEN_VOICE_ID) {
+      const b = await vozEleven('Oi, eu sou o Luga.');
+      html += b ? linha(true, 'A ElevenLabs respondeu: a voz do Luga está funcionando (ela é a voz principal).') : linha(false, 'A ElevenLabs recusou: ' + String(sessao.ultimoErro).replace(/</g, '&lt;'));
+    }
+    html += '<h3 style="font-family:Arial">Fish Audio (reserva)</h3>';
+  }
   html += linha(!!FISH_API_KEY, FISH_API_KEY ? 'Chave da Fish Audio (FISH_API_KEY) cadastrada no Render.' : 'Falta a chave FISH_API_KEY no Render (Environment).');
   html += linha(!!sessao.voz, sessao.voz ? `ID da voz em uso: <b>${String(sessao.voz).replace(/[^\w-]/g, '')}</b>` : 'Falta o ID da voz (FISH_VOICE_ID no Render).');
   if (FISH_API_KEY && sessao.voz) {
@@ -433,6 +447,19 @@ function textoPraVoz(t) {
     .replace(/\.{2,}|…/g, ',').replace(/([!?])[!?]+/g, '$1').replace(/[~*_#"“”]/g, '')
     .replace(/\s{2,}/g, ' ').trim();
 }
+async function vozEleven(texto) {
+  if (!ELEVEN_API_KEY || !ELEVEN_VOICE_ID) return null;
+  try {
+    const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(ELEVEN_VOICE_ID)}?output_format=mp3_44100_64`, {
+      method: 'POST', signal: AbortSignal.timeout(40000),
+      headers: { 'xi-api-key': ELEVEN_API_KEY, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
+      body: JSON.stringify({ text: textoPraVoz(texto), model_id: ELEVEN_MODEL, language_code: 'pt', voice_settings: { stability: .45, similarity_boost: .8, style: .3 } }),
+    });
+    if (!r.ok) throw new Error('Eleven ' + r.status + ' ' + (await r.text()).slice(0, 200));
+    const buf = Buffer.from(await r.arrayBuffer()); if (buf.length < 500) throw new Error('áudio vazio');
+    return buf;
+  } catch (e) { console.log('Erro ElevenLabs:', e.message); sessao.ultimoErro = e.message; return null; }
+}
 async function vozFish(texto, voz, feliz) {
   if (!FISH_API_KEY || !voz) return null;
   try {
@@ -450,7 +477,7 @@ const cacheVoz = new Map(); // voz das frases prontas (monólogos), para não pa
 async function gerarAudio(texto, feliz, guardar) {
   const chave = sessao.voz + '|' + texto;
   let buf = guardar ? cacheVoz.get(chave) : null, qual = 'guardado';
-  if (!buf) { buf = await vozFish(texto, sessao.voz, feliz); qual = 'fish'; if (buf && guardar) cacheVoz.set(chave, buf); }
+  if (!buf) { buf = await vozEleven(texto); qual = 'eleven'; if (!buf) { buf = await vozFish(texto, sessao.voz, feliz); qual = 'fish'; } if (buf && guardar) cacheVoz.set(chave, buf); }
   if (!buf) { buf = await vozEdge(texto); qual = 'microsoft'; }
   if (!buf) return { audio: null, qual: 'navegador' };
   const id = randomUUID(); audios.set(id, { buf, t: Date.now() }); return { audio: '/audio/' + id, qual };
@@ -542,7 +569,7 @@ async function processa() {
       emiteFala(g.itens[0], txt, audio, { efeito: g.itens[0].efeito || 'ajuda', pessoas: g.itens.map(i => ({ nome: i.nome, arroba: i.arroba || '', foto: i.foto || '', presenteImg: i.giftImg || null, qtd: i.qtd || 1 })) });
     } else if (g.tipo === 'comentario' && g.itens.length > 1) {
       const txts = await respostasEmGrupo(g.itens);
-      const bufs = await Promise.all(txts.map(t => vozFish(t, sessao.voz, false).then(b => b || vozEdge(t))));
+      const bufs = await Promise.all(txts.map(t => vozEleven(t).then(b => b || vozFish(t, sessao.voz, false)).then(b => b || vozEdge(t))));
       g.itens.forEach((it, k) => {
         anotaComentario(it, txts[k]);
         console.log('Fala enviada: [comentario em grupo]', it.nome, '|', txts[k].slice(0, 70));
@@ -703,7 +730,7 @@ io.on('connection', (s) => {
     const atual = telaVoz && io.sockets.sockets.get(telaVoz);
     if (!teste || !atual || atual.data.teste) defineVoz(s.id); else s.emit('papel', { voz: false });
     if (voz) sessao.voz = String(voz).trim();
-    s.emit('status', { texto: `Voz: ${sessao.voz && FISH_API_KEY ? 'Fish Audio' : 'Microsoft (grátis)'} · Respostas: ${OPENAI_API_KEY ? 'IA' : 'frases prontas'}`, ok: true });
+    s.emit('status', { texto: `Voz: ${ELEVEN_API_KEY && ELEVEN_VOICE_ID ? 'ElevenLabs' : sessao.voz && FISH_API_KEY ? 'Fish Audio' : 'Microsoft (grátis)'} · Respostas: ${OPENAI_API_KEY ? 'IA' : 'frases prontas'}`, ok: true });
     sessao.pendentes = 0; sessao.ultimaFala = Date.now();
     if (!teste && usuario) conectar(String(usuario).replace(/^@/, '').trim());
   });

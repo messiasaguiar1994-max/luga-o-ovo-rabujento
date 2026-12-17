@@ -8,6 +8,10 @@ services:
     envVars:
       - key: OPENAI_API_KEY
         sync: false
+      - key: ELEVEN_API_KEY
+        sync: false
+      - key: ELEVEN_VOICE_ID
+        sync: false
       - key: FISH_API_KEY
         sync: false
       - key: FISH_VOICE_ID
