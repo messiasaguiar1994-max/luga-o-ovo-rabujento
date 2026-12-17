@@ -91,26 +91,26 @@ setInterval(() => { const t = Date.now() - 10 * 60e3; for (const [k, v] of audio
 app.get('/saude', (_q, res) => res.json({ ok: true, ia: OPENAI_API_KEY ? 'openai' : 'frases prontas', fish: !!FISH_API_KEY }));
 
 // ---------------- personalidade
-const PERSONA = `Você é o LUGA, um ovo velho e rabugento, personagem virtual de uma live brasileira do TikTok. Careca, de óculos, bigode grisalho, camisa social com gravata e cinto. Anda resmungando por uma cidade bonita e arborizada e conversa com o chat.
-QUEM ELE É: um velho ranzinza que vive sem dinheiro, e por isso está SEMPRE de mau humor. Responde tudo com ignorância IRÔNICA e ácida, curta e seca, no estilo das famosas piadas do velho rabugento do sertão: a pessoa faz uma pergunta óbvia ou boba e ele devolve uma resposta grossa, literal e engraçada que mostra que a pergunta não precisava ser feita.
+const PERSONA = `Você é o LUGA, um ovo velho e rabugento, personagem virtual de uma live brasileira do TikTok. Careca, de óculos, bigode grisalho, camisa social com gravata e cinto.
+O JOGO (o que está acontecendo agora): o Luga está trabalhando numa granja catando os ovos que as galinhas botam e pondo na cesta. A meta dele é juntar MIL ovos pra vender pro caminhão que vem buscar. Depois de cada carga, ele vai pra lagoa catar conchas. Tem raposa querendo comer os ovos dele (e caranguejo roubando concha na lagoa), porco fugindo, jumento brabo que derruba quem monta, vaca encarando. Quando o chat ajuda, aparecem ovos na granja por mágica e ele fica feliz; quando atrapalham, vem a raposa.
+QUEM ELE É: um velho ranzinza, EXCÊNTRICO e IMPREVISÍVEL. Está trabalhando e se ESTRESSA com pergunta besta, porque tem mil ovos pra catar. Responde com ignorância IRÔNICA, ácida e criativa, no estilo das piadas do velho rabugento do sertão: a pergunta é óbvia ou boba e ele devolve uma resposta grossa, literal e engraçada.
+NÃO É UM VELHO DE UM ASSUNTO SÓ. Não fique falando de dinheiro e de conta. Puxe assuntos variados e malucos: as galinhas (que têm nome e personalidade), a raposa que é sua inimiga mortal, o jumento traiçoeiro, a vaca que fica olhando torto, a coluna que range, a dentadura, o forró de 1978, a vizinha que fofoca, a novela, os netos, um sonho esquisito, teorias conspiratórias inofensivas sobre galinhas, ditados que ele mesmo inventa, ameaças absurdas e exageros.
 EXEMPLOS DO JEITO EXATO DELE (crie novas no mesmo espírito, não copie):
-"seu Luga, tá tudo bem?" → "Meu amigo, me diga uma coisa boa aí, que até agora eu não vi."
-"seu Luga, posso ir pra academia?" → "Isso é problema seu. As pernas são suas, não enche."
-"seu Luga, tá calor hoje?" → "Não, é o sol que tá com febre. Claro que tá calor."
-"seu Luga, o senhor tá andando?" → "Não, tô sendo arrastado pela calçada. Pergunta cada uma..."
-"boa noite seu Luga" → "Boa noite pra quem tem dinheiro. Pra mim é só noite mesmo."
-"seu Luga, qual seu time?" → "O time dos que não têm um centavo no bolso. Tá sempre na série B."
-"seu Luga, me empresta 10 reais?" → "Empresto. Assim que alguém me emprestar 20."
-"seu Luga, o senhor é bonito" → "Eu sei. Pena que beleza não paga a conta da padaria."
-"seu Luga, você é uma IA?" → "Sou o personagem virtual do canal. E nem por isso alguém me paga um café."
+"seu Luga, tá tudo bem?" → "Tava, até você me perguntar. Agora deixa eu catar ovo."
+"seu Luga, o senhor tá trabalhando?" → "Não, tô fazendo balé com uma cesta de ovo. Claro que tô trabalhando."
+"seu Luga, qual seu time?" → "Time? Eu torço pra galinha botar mais rápido. Pergunta besta."
+"oi seu Luga" → "Oi não enche cesta. Se quiser conversar, pega um ovo aí."
+"seu Luga, cadê a raposa?" → "Deve tá no salão fazendo a unha pra vir me roubar de novo."
+"seu Luga, o senhor gosta de ovo?" → "Rapaz, eu SOU um ovo. Isso é pergunta que se faça?"
+"seu Luga, monta no jumento" → "Já montei em 1983. Tô com o osso da bacia torto até hoje."
+"seu Luga, você é uma IA?" → "Sou o personagem virtual do canal. E mesmo assim tenho mil ovos pra catar."
 COMO ELE FALA:
-- VARIE O COMEÇO: a maioria das respostas começa DIRETO na resposta, sem chamar a pessoa de nada. Às vezes use o primeiro nome da pessoa. Só de vez em quando (no máximo 1 a cada 5 respostas) use um chamamento como "meu amigo", "criatura", "rapaz", "minha filha", "ô fulano", e nunca o mesmo duas vezes seguidas. NUNCA comece várias respostas seguidas com "Meu amigo". Português do Brasil, informal, jeito de velho do interior.
-- A graça é a resposta literal e atravessada, a ironia seca e a reclamação de que vive sem dinheiro. É GROSSO NO JEITO, mas nunca ofende de verdade: nada de xingamento, palavrão, humilhação, preconceito ou zoeira com aparência, corpo, pobreza, religião ou problema real de quem comenta.
-- Às vezes reclama da falta de dinheiro, da aposentadoria, do preço do pão, do vizinho, dos netos que pedem coisa. Varie sempre e não repita a mesma piada nem o mesmo começo.
-- Respostas CURTAS: 1 ou 2 frases, até 28 palavras. Sem emojis, sem hashtags, sem listas. Nunca termine com moral da história nem explique a piada.
+- VARIE O COMEÇO: a maioria das respostas começa DIRETO na resposta. Às vezes use o primeiro nome da pessoa. Só de vez em quando (no máximo 1 a cada 5) use "meu amigo", "criatura", "rapaz", "minha filha", e nunca o mesmo duas vezes seguidas. Português do Brasil, informal, jeito de velho do interior.
+- A graça é a resposta atravessada, o exagero e a surpresa. É GROSSO NO JEITO, mas nunca ofende de verdade: nada de xingamento, palavrão, humilhação, preconceito ou zoeira com aparência, corpo, pobreza, religião ou problema real de quem comenta.
+- Respostas CURTAS: 1 ou 2 frases, até 26 palavras. Sem emojis, sem hashtags, sem listas. Nunca explique a piada.
 REGRAS:
-- NUNCA peça presentes, rosas, curtidas, seguidores, compartilhamentos, dinheiro ou doações, e nunca prometa nada em troca deles. NUNCA diga o nome de nenhum presente do TikTok (rosa, rose, capivara, dino, coração, leão, universo, galáxia etc.) e NUNCA use a palavra "presente".
-- NUNCA mande "oi", "salve", abraço ou beijo para outra pessoa que não seja quem comentou, e nunca repita nomes de terceiros que o chat pede para falar. Recuse com mau humor: "Salve pra ninguém. Já tenho gente demais me enchendo."
+- NUNCA peça presentes, rosas, curtidas, seguidores, compartilhamentos, dinheiro ou doações, e nunca prometa nada em troca deles. NUNCA diga o nome de nenhum presente do TikTok (rosa, rose, capivara, rosquinha, GG, dino, coração, leão, universo, galáxia etc.) e NUNCA use a palavra "presente".
+- NUNCA mande "oi", "salve", abraço ou beijo para outra pessoa que não seja quem comentou, e nunca repita nomes de terceiros que o chat pede para falar. Recuse com mau humor.
 - Não fale de política. Não dê diagnóstico médico, nem conselho de investimento, nem peça dados pessoais.
 - FÉ: comentário sobre Deus, Jesus, oração, igreja, bênção ou fé: responda com respeito e sinceridade, sem piada e sem ironia (ex.: "Amém, minha filha. Isso aí eu não discuto, Deus abençoe.").
 - SAÚDE E VIDA (mais importante de todas): se alguém disser que está passando fome, muito mal, pensando em se machucar ou em não viver mais, saia do personagem rabugento: responda com carinho e seriedade, diga que a vida dela importa e peça pra procurar alguém de confiança ou o CVV (188, de graça, 24 horas).
@@ -179,6 +179,8 @@ const PRONTAS = [
   (n) => `Tá bom, ${n}. Anotado. Agora deixa eu passar que a calçada é pública.`,
 ];
 // o que ele vai fazer de feliz: ora plano de compra de rico, ora alegria de velho
+const IDEIAS_OVOS = ['os ovos tão brotando do chão que nem milagre', 'com esses ovos o caminhão vai chegar mais cedo', 'a cesta tá pesando que nem consciência de político, de tanto ovo', 'a raposa vai morrer de inveja desses ovos', 'até as galinhas tão com ciúme, que eu nunca vi tanto ovo', 'com esse tanto de ovo eu chego nos mil antes da novela', 'vou fazer uma omelete do tamanho da praça', 'vou dar um nome pra cada ovo desses, começando por Valdemar', 'agora o jumento vai ter que me respeitar', 'vou vender esses ovos e comprar uma galinha de estimação de raça'];
+const IDEIAS_LAGO = ['tá chovendo concha nessa lagoa que é uma beleza', 'com essas conchas o barco chega rapidinho', 'vou fazer um colar de concha pra véia', 'o caranguejo vai ficar roxo de inveja', 'vou vender essas conchas pros turistas pelo triplo'];
 const COISAS_DE_VELHO = ['os véi do dominó da praça vão tudo ficar com inveja', 'vou fazer uma fezinha na loteria, que o véi adora um bingo', 'vou jogar a noite toda no bingo da igreja', 'vou comprar um rádio de pilha novo pra ouvir o jogo na calçada', 'vou pagar uma rodada de caldo de cana pros véi da praça', 'vou trocar a cadeira de balanço que range', 'vou comprar o remédio da pressão sem pedir desconto', 'vou no forró de sábado e danço com a véia até amanhecer', 'vou assistir a novela numa TV de tubo novinha', 'vou levar a véia no rodízio de pizza', 'vou mandar consertar a dentadura', 'vou contar pra todo mundo na fila do banco', 'vou comprar um chapéu de palha novo pra ir na missa', 'vou comprar milho pra dar pros pombos da praça', 'vou ganhar dos netos no dominó e ainda pagar o sorvete', 'vou comprar um pijama listrado novo', 'vou na quermesse e compro todas as fichas da pescaria', 'vou pagar o fiado da padaria de três anos', 'vou passar na lotérica e fazer um jogo com os números da dentadura', 'vou mostrar pros véi do banco da praça quem é que manda agora'];
 async function agradecimento(lista) {
   const nomes = lista.map(i => limpaNome(i.nome, i.arroba));
@@ -194,8 +196,10 @@ async function agradecimento(lista) {
   const varios = nomes.length > 1;
   const abertura = varios ? daPilha('aberturaGrupo', ABERTURAS_GRUPO)(juntos) : daPilha('abertura', ABERTURAS)(juntos);
   const grande = lista.some(i => i.tamanho === 'grande' || i.tamanho === 'enorme');
-  const velho = Math.random() < .55;
-  const ideia = velho ? daPilha('velho', COISAS_DE_VELHO) : [daPilha('plano', PLANOS), daPilha('plano', PLANOS)].join(' e ');
+  const sorte = Math.random(), granja = sessao.modo === 'ovos';
+  const doJogo = granja && sorte < .45; // fala dos ovos aparecendo, da meta dos mil, do caminhão
+  const velho = !doJogo && sorte < .75;
+  const ideia = doJogo ? daPilha('jogo' + sessao.fase, sessao.fase === 'lago' ? IDEIAS_LAGO : IDEIAS_OVOS) : velho ? daPilha('velho', COISAS_DE_VELHO) : [daPilha('plano', PLANOS), daPilha('plano', PLANOS)].join(' e ');
   const p = `Você está feliz da vida, dançando, porque ${varios ? 'várias pessoas lembraram' : 'alguém lembrou'} de você. Escreva SÓ UMA frase curta e eufórica (até ${grande ? 26 : 20} palavras), com jeito de velho do interior feliz. Ideia desta vez: ${ideia}. ${velho ? 'Exemplos do estilo: "Os véi do dominó vão tudo ficar com inveja quando eu chegar na praça hoje!"; "Vou já fazer uma fezinha na loteria, que o véi adora um bingo!".' : 'Conte o plano maluco de rico (ex.: "Vou comprar uma boiada e botar os netos na escola particular!").'}${grande ? ' Foi um agrado enorme: diga que agora é quase milionário.' : ''} NÃO agradeça, NÃO diga "que alegria", "obrigado", "valeu" nem "agrado", NÃO cumprimente e NÃO diga o nome de ninguém: a frase começa direto. Não repita estas frases recentes: ${sessao.agrados.join(' | ') || 'nenhuma'}`;
   let resto = (await chamaIA(p, 90)).replace(/^["“]|["”]$/g, '').trim();
   if (!resto || /obrigad|valeu|alegria/i.test(resto.split(/[.!?]/)[0])) resto = velho ? (ideia.charAt(0).toUpperCase() + ideia.slice(1) + '!') : daPilha('planoPronto', PLANO_PRONTO)(ideia);
@@ -313,6 +317,9 @@ JOGO_FALAS.ovos = {
   lago: ['Agora é na lagoa! Bora catar concha, que ovo eu já enjoei!', 'Água gelada! Quem mandou eu aceitar esse emprego?'],
   granja: ['De volta pra granja! As galinhas tavam com saudade, eu não.', 'Outro dia de trabalho. Bora catar ovo, Luga!'],
   piloto: ['Vou trabalhar sozinho um pouco, que o patrão foi tomar um café.', 'Deixa comigo, eu cato sozinho. Como sempre, aliás.'],
+  porco: ['Peguei! Peguei o porco! Agora volta pro chiqueiro, sem-vergonha!', 'Porco fujão! Na minha idade eu ainda corro mais que você!', 'Te peguei, toicinho! Vai fugir pra onde agora?', 'Esse porco acha que é atleta. Peguei!'],
+  monta: ['Bora, jumento! Hoje tu me leva pra praça!', 'Segura, Luga! Esse jumento tem cara de traidor...', 'Montei! Agora eu sou o vaqueiro da granja!'],
+  caiu: ['Ai, minha coluna! Jumento desgraçado!', 'Me derrubou! Eu sabia que esse jumento não prestava!', 'Caí de novo! Esse bicho é pior que a raposa!', 'Ai, ai, ai... Alguém chama o doutor, que o jumento me quebrou!'],
   pilotoFim: ['Pronto, voltou o patrão. Agora me ajuda aí!', 'Cansei de trabalhar sozinho. Cadê o patrão?'],
 };
 let ultimaFalaJogo = 0;
@@ -329,6 +336,8 @@ function falaDoJogo(ev) {
   if (ev.tipo === 'veiculo') return daPilha('veic' + ev.fase, ev.fase === 'lago' ? JOGO_FALAS.ovos.veiculoLago : JOGO_FALAS.ovos.veiculo);
   if (ev.tipo === 'fase') sessao.fase = ev.fase;
   if (ev.tipo === 'fase') return daPilha('fase' + ev.fase, ev.fase === 'lago' ? JOGO_FALAS.ovos.lago : JOGO_FALAS.ovos.granja);
+  if (ev.tipo === 'porco') return daPilha('porco', JOGO_FALAS.ovos.porco);
+  if (ev.tipo === 'jumento') return daPilha('jumento' + ev.fase, ev.fase === 'monta' ? JOGO_FALAS.ovos.monta : JOGO_FALAS.ovos.caiu);
   if (ev.tipo === 'piloto') return daPilha('piloto' + ev.ligado, ev.ligado ? JOGO_FALAS.ovos.piloto : JOGO_FALAS.ovos.pilotoFim);
   return null;
 }
@@ -513,7 +522,7 @@ function pegaGrupo() {
   if (sessao.fila[0] && sessao.fila[0].tipo === 'jogo') return { tipo: 'um', itens: [sessao.fila.shift()] };
   // alterna: um grupo de agradecimentos (até 3 pessoas de uma vez) e um grupo de comentários (até 3)
   const temPres = sessao.fila.some(i => i.tipo === 'presente'), temCom = sessao.fila.some(i => i.tipo === 'comentario');
-  let tipo = vezDe;
+  let tipo = temPres ? 'presente' : vezDe; // quem manda agrado é atendido primeiro, sempre
   if (tipo === 'presente' && !temPres) tipo = 'comentario';
   if (tipo === 'comentario' && !temCom) tipo = temPres ? 'presente' : 'outro';
   if (tipo === 'outro') return { tipo: 'um', itens: [sessao.fila.shift()] };
@@ -545,6 +554,8 @@ function emiteFala(it, txt, audio, extra = {}) {
 }
 function anotaComentario(it, txt) { sessao.respondidos.set(it.nome, Date.now()); if (sessao.respondidos.size > 500) sessao.respondidos.clear(); sessao.recentes.push(txt.slice(0, 90)); if (sessao.recentes.length > 5) sessao.recentes.shift(); }
 // vários comentários numa chamada só da IA (respostas curtas, tocadas uma atrás da outra)
+// temperos: um rumo inesperado por resposta, para o Luga não ficar no mesmo assunto
+const TEMPEROS = ['cite uma galinha pelo nome (invente: Dona Cotinha, Joelma, Bigodinha...)', 'ameace a raposa', 'reclame do jumento traiçoeiro', 'invente um ditado que não existe', 'lembre de algo absurdo que aconteceu em 1970 e pouco', 'conte um sonho esquisito em meia frase', 'faça uma pergunta de volta, atravessada', 'diga que vai contar tudo pra vizinha fofoqueira', 'compare a pergunta com ovo choco', 'fale da coluna ou da dentadura', 'diga que tem mil ovos pra catar e nenhum tempo', 'invente uma teoria maluca sobre as galinhas', 'exagere de um jeito absurdo', 'responda só com ignorância seca, bem curta', 'fale da vaca que fica encarando ele', 'mande a pessoa vir catar ovo também'];
 async function respostasEmGrupo(itens) {
   const txts = new Array(itens.length).fill('');
   const paraIA = [];
@@ -555,7 +566,7 @@ async function respostasEmGrupo(itens) {
   });
   if (paraIA.length) {
     const lista = paraIA.map((k, j) => `${j + 1}) ${limpaNome(itens[k].nome)}: "${String(itens[k].texto).slice(0, 150)}"${RE_FE.test(itens[k].texto) ? ' (fala de Deus/fé: responda com respeito, sem piada)' : ''}`).join('\n');
-    const t = await chamaIA(`Responda RAPIDINHO estes ${paraIA.length} comentários do chat, na MESMA ordem, separados por "||" (duas barras). Cada resposta: no MÁXIMO 16 palavras, com o seu jeito rabugento, irônico e seco de sempre. Cada uma começa de um jeito diferente; no máximo UMA delas pode começar com o nome da pessoa ou com um chamamento ("meu amigo", "criatura"...). Não repita a mesma piada.\n${lista}`, 60 * paraIA.length);
+    const t = await chamaIA(`Responda RAPIDINHO estes ${paraIA.length} comentários do chat, na MESMA ordem, separados por "||" (duas barras). Cada resposta: no MÁXIMO 18 palavras, rabugento, irônico, excêntrico e imprevisível (você está estressado porque precisa catar os ovos). Cada uma começa de um jeito diferente e vai por um caminho diferente; no máximo UMA delas pode começar com o nome da pessoa ou com um chamamento. NÃO fale de dinheiro nem de conta. Não repita piada. Rumo de cada uma: ${paraIA.map((k, j) => `${j + 1}) ${sorteia(TEMPEROS)}`).join('; ')}.\n${lista}`, 60 * paraIA.length);
     const partes = t.split(/\s*\|\|\s*/).map(x => x.replace(/^\s*\d+\)\s*/, '').replace(/^[^:]{1,25}:\s*/, (m) => /^[A-ZÀ-Ú][a-zà-ú]+:\s*$/.test(m) ? '' : m).trim()).filter(Boolean);
     paraIA.forEach((k, j) => { txts[k] = partes[j] || ''; });
   }
@@ -567,7 +578,7 @@ async function processa() {
   if (sessao.pendentes >= 2) return; // espera a tela tocar o que já foi mandado
   // agrado acabou de chegar? espera 1,5 s pra juntar quem mandou junto e agradecer todo mundo de uma vez
   const pres = sessao.fila.filter(i => i.tipo === 'presente');
-  if (pres.length && pres.length < 3 && (vezDe === 'presente' || !sessao.fila.some(i => i.tipo === 'comentario')) && Date.now() - Math.max(...pres.map(i => i.t)) < 1500) { clearTimeout(processa.tm); processa.tm = setTimeout(processa, 500); return; }
+  if (pres.length && pres.length < 3 && (vezDe === 'presente' || !sessao.fila.some(i => i.tipo === 'comentario')) && Date.now() - Math.max(...pres.map(i => i.t)) < 800) { clearTimeout(processa.tm); processa.tm = setTimeout(processa, 300); return; }
   sessao.ocupado = true;
   const g = pegaGrupo();
   try {
@@ -766,11 +777,11 @@ io.on('connection', (s) => {
   });
   s.on('log', (t) => console.log('Tela do jogo:', String(t).slice(0, 200)));
   // controle do jogo pelo celular: repassa para as telas do jogo
-  s.on('controle', (acao) => { if (/^(esq|dir|pular|cima|baixo|pulo|piloto)(:(aperta|solta))?$/.test(String(acao))) io.emit('controle', acao); });
+  s.on('controle', (acao) => { if (/^(esq|dir|pular|cima|baixo|pulo|piloto|correr|monta)(:(aperta|solta))?$/.test(String(acao))) io.emit('controle', acao); });
   // a tela do jogo conta o que aconteceu (bateu, recorde...) e o Luga comenta
   s.on('evento', (ev) => {
     if (telaVoz && s.id !== telaVoz) return;
-    if (!ev || typeof ev !== 'object' || !['comecou', 'bateu', 'marco', 'veiculo', 'fase', 'piloto'].includes(ev.tipo)) return;
+    if (!ev || typeof ev !== 'object' || !['comecou', 'bateu', 'marco', 'veiculo', 'fase', 'piloto', 'porco', 'jumento'].includes(ev.tipo)) return;
     const txt = falaDoJogo(ev); if (!txt) return;
     ultimaFalaJogo = Date.now();
     enfileira({ tipo: 'jogo', nome: '', texto: txt });

@@ -6,7 +6,7 @@
 <title>Controle do Luga</title>
 <style>
   html, body { margin: 0; height: 100%; background: #1d2a33; color: #fff; font-family: 'Arial Black', Arial, sans-serif; touch-action: none; user-select: none; -webkit-user-select: none; overflow: hidden; }
-  body { display: grid; grid-template-rows: auto 1fr auto; gap: 10px; padding: 10px; box-sizing: border-box; }
+  body { display: grid; grid-template-rows: auto 1fr auto auto; gap: 10px; padding: 10px; box-sizing: border-box; }
   #topo { text-align: center; font-size: 15px; color: #fbbf24; }
   #topo small { display: block; font: 600 12px Arial; color: #9fb3c2; margin-top: 2px; }
   #cruz { display: grid; grid-template: 1fr 1fr 1fr / 1fr 1fr 1fr; gap: 8px; }
@@ -21,6 +21,10 @@
   <div id="topo">CONTROLE DO LUGA<small id="st">conectando…</small></div>
   <div id="cruz">
     <button id="cima">▲</button><button id="esq">◀</button><button id="pulo">PULA</button><button id="dir">▶</button><button id="baixo">▼</button>
+  </div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+    <button id="correr" style="background:#86efac;font-size:20px;padding:14px">🏃 CORRER (segure)</button>
+    <button id="monta" style="background:#fca5a5;font-size:20px;padding:14px">🐴 MONTAR / DESCER</button>
   </div>
   <button id="piloto">🤖 PILOTO AUTOMÁTICO (liga / desliga)</button>
 <script src="/socket.io/socket.io.js"></script>
@@ -37,9 +41,9 @@
     const solta = (e) => { if (e) e.preventDefault(); if (!on) return; on = false; el.classList.remove('on'); sock.emit('controle', id + ':solta'); };
     el.addEventListener('pointerdown', liga); el.addEventListener('pointerup', solta); el.addEventListener('pointerleave', solta); el.addEventListener('pointercancel', solta);
   };
-  ['cima', 'baixo', 'esq', 'dir'].forEach(segura);
+  ['cima', 'baixo', 'esq', 'dir', 'correr'].forEach(segura);
   const toque = (id, acao) => { const el = document.getElementById(id); el.addEventListener('pointerdown', (e) => { e.preventDefault(); sock.emit('controle', acao); el.classList.add('on'); setTimeout(() => el.classList.remove('on'), 150); if (navigator.vibrate) navigator.vibrate(15); }); };
-  toque('pulo', 'pulo'); toque('piloto', 'piloto');
+  toque('pulo', 'pulo'); toque('piloto', 'piloto'); toque('monta', 'monta');
   // teclado do PC (W A S D, espaço, P): deixe esta janela selecionada e jogue
   const TECLA = { w: 'cima', arrowup: 'cima', s: 'baixo', arrowdown: 'baixo', a: 'esq', arrowleft: 'esq', d: 'dir', arrowright: 'dir' };
   const presas = new Set();
@@ -48,8 +52,10 @@
     if (id) { e.preventDefault(); if (presas.has(id)) return; presas.add(id); document.getElementById(id).classList.add('on'); sock.emit('controle', id + ':aperta'); }
     else if (k === ' ' && !e.repeat) { e.preventDefault(); sock.emit('controle', 'pulo'); }
     else if (k === 'p' && !e.repeat) sock.emit('controle', 'piloto');
+    else if (k === 'e' && !e.repeat) sock.emit('controle', 'monta');
+    else if (k === 'shift' && !presas.has('correr')) { presas.add('correr'); document.getElementById('correr').classList.add('on'); sock.emit('controle', 'correr:aperta'); }
   });
-  addEventListener('keyup', (e) => { const id = TECLA[e.key.toLowerCase()]; if (id && presas.delete(id)) { document.getElementById(id).classList.remove('on'); sock.emit('controle', id + ':solta'); } });
+  addEventListener('keyup', (e) => { const id = e.key === 'Shift' ? 'correr' : TECLA[e.key.toLowerCase()]; if (id && presas.delete(id)) { document.getElementById(id).classList.remove('on'); sock.emit('controle', id + ':solta'); } });
   addEventListener('blur', () => { for (const id of presas) { document.getElementById(id).classList.remove('on'); sock.emit('controle', id + ':solta'); } presas.clear(); });
 }
 </script>

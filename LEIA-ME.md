@@ -16,7 +16,8 @@ Quando recebe um agrado, muda a cara: pula, dança e conta os planos de rico (te
 
 ## Jogo dos ovos (padrão)
 - Granja com galinhas, vacas, jumento, alpaca e flores. O Luga cata os ovos que as galinhas botam e põe na cesta.
-- Teclado do PC (janela do jogo selecionada): **W** frente · **S** trás · **A** esquerda · **D** direita · **Espaço** pula · **P** liga/desliga o piloto automático.
+- Teclado do PC (janela do jogo selecionada): **W** frente · **S** trás · **A** esquerda · **D** direita · **Espaço** pula · **Shift** (segurando) corre · **E** monta/desce do jumento · **P** liga/desliga o piloto automático.
+- Porcos fogem do Luga: segure **Shift** para correr e pegar. O jumento derruba quem monta depois de alguns segundos.
 - Piloto automático: o Luga cata sozinho; desliga sozinho em 10 minutos ou quando você aperta qualquer tecla de andar.
 - A cada 1000 ovos o caminhão vem buscar e o cenário muda para a lagoa (ele nadando e catando conchas); depois de 1000 conchas o barco vem e volta para a granja do dia seguinte.
 - O chat mexe na cesta sem nada escrito na tela: rosa põe 10, capivara põe 100; GG e rosquinha soltam a raposa, que rouba 10 ou 100. Outros agrados também ajudam.

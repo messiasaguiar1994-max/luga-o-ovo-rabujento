@@ -110,6 +110,29 @@ export function barco() {
   g.userData = { boca: new THREE.Vector3(0, 1.4, 1.1) };
   return g;
 }
+// porco (foge do Luga; dá pra correr atrás e pegar)
+function porco() {
+  const g = new THREE.Group(), corpo = new THREE.Group(); g.add(corpo);
+  const rosa = M('#f4a7b9'), escuro = M('#e48aa0');
+  const barriga = new THREE.Mesh(new THREE.SphereGeometry(.38, 14, 10), rosa); barriga.scale.set(.85, .8, 1.15); barriga.position.y = .45; corpo.add(barriga);
+  const cab = new THREE.Mesh(new THREE.SphereGeometry(.24, 12, 10), rosa); cab.position.set(0, .55, .42); corpo.add(cab);
+  const foc = new THREE.Mesh(new THREE.CylinderGeometry(.11, .12, .1, 12), escuro); foc.rotation.x = Math.PI / 2; foc.position.set(0, .5, .64); corpo.add(foc);
+  for (const sx of [-1, 1]) {
+    const nar = new THREE.Mesh(new THREE.SphereGeometry(.022, 6, 5), M('#7a3a4a')); nar.position.set(sx * .04, .5, .695); corpo.add(nar);
+    const olho = new THREE.Mesh(new THREE.SphereGeometry(.03, 8, 6), M('#111', { flatShading: false })); olho.position.set(sx * .1, .63, .6); corpo.add(olho);
+    const ore = new THREE.Mesh(new THREE.ConeGeometry(.08, .15, 4), escuro); ore.position.set(sx * .14, .76, .38); ore.rotation.set(-.3, 0, sx * -.5); corpo.add(ore);
+  }
+  const rabo = new THREE.Mesh(new THREE.TorusGeometry(.06, .015, 5, 10, 5), escuro); rabo.position.set(0, .55, -.45); rabo.rotation.y = Math.PI / 2; corpo.add(rabo);
+  const pernas = [];
+  for (const [sx, sz] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) {
+    const piv = new THREE.Group(); piv.position.set(sx * .17, .28, sz * .25); corpo.add(piv);
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(.06, .05, .28, 6), escuro); p.position.y = -.14; piv.add(p);
+    pernas.push({ piv, f: (sx * sz > 0 ? 0 : Math.PI) });
+  }
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  g.userData = { corpo, pernas, alvo: new THREE.Vector3(), vel: 0, fase: Math.random() * 6, pego: 0 };
+  return g;
+}
 // caranguejo (ladrão de conchas da lagoa): anda de lado, belisca com as garras
 function caranguejo() {
   const g = new THREE.Group(), corpo = new THREE.Group(); g.add(corpo);
@@ -202,7 +225,7 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
   const raiz = new THREE.Group(); scene.add(raiz);
   const st = { fase: 'granja', dia: 1, total: 0, contador: 0, meta: META, x: 0, z: 4, y: 0, vy: 0, dir: 0, andando: false, piloto: false, pilotoAte: 0, evento: null, eventoAte: 0, marcos: new Set(), teclas: {}, aparecer: 0, pressa: 1 };
   const colisores = []; // [x, z, raio]
-  let ovos = [], galinhas = [], bichos = [], alvos = null, veiculo = null, agua = null;
+  let ovos = [], galinhas = [], bichos = [], alvos = null, veiculo = null, agua = null, porcos = [], jumento = null;
   const prontos = {};
   const carregaModelo = (nome) => prontos[nome] || (prontos[nome] = loader.loadAsync('models/nat/' + nome + '.glb').then(g => g).catch(e => { relata('modelo ' + nome + ': ' + e.message); return null; }));
 
@@ -280,15 +303,19 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
     for (let k = 0; k < 9; k++) { const gl = galinha(); gl.position.set(rnd(-12, 4), 0, rnd(-12, 4)); gl.userData.alvo.copy(gl.position); faseGrupo.add(gl); galinhas.push(gl); }
     // bichos do pacote pastando no pasto de fora
     bichos = [];
-    for (const [nome, x, z, tam] of [['vaca', 23, -4, 1.6], ['vaca', 26, 4, 1.5], ['jumento', -24, 2, 1.4], ['alpaca', -22, -8, 1.5]]) {
+    for (const [nome, x, z, tam] of [['vaca', 23, -4, 1.6], ['vaca', 26, 4, 1.5], ['jumento', -11, 8, 1.45], ['alpaca', -22, -8, 1.5]]) {
       const g = await carregaModelo(nome); if (!g) continue;
       const m = cloneSkinned(g.scene); faseGrupo.add(m);
       const b = new THREE.Box3().setFromObject(m, true); const sc = tam / (b.max.y - b.min.y || 1); m.scale.setScalar(sc);
       m.updateMatrixWorld(true); const b2 = new THREE.Box3().setFromObject(m, true); m.position.set(x, -b2.min.y, z); m.rotation.y = Math.random() * 6;
       m.traverse(o => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
       const mixer = new THREE.AnimationMixer(m); const clip = g.animations.find(a => a.name === 'comendo') || g.animations[0]; if (clip) { const a = mixer.clipAction(clip); a.play(); a.time = Math.random() * clip.duration; }
-      bichos.push({ m, mixer, g, x, z });
+      const bi = { m, mixer, g, x, z, nome, y0: m.position.y };
+      if (nome === 'jumento') { bi.acoes = {}; for (const c of g.animations) bi.acoes[c.name] = mixer.clipAction(c); bi.atual = mixer._actions[0]; jumento = bi; colisores.push([x, z, .9]); bi.colisor = colisores[colisores.length - 1]; }
+      bichos.push(bi);
     }
+    porcos = [];
+    for (let k = 0; k < 3; k++) { const pg = porco(); pg.position.set(rnd(-6, 12), 0, rnd(-8, 12)); pg.userData.alvo.copy(pg.position); faseGrupo.add(pg); porcos.push(pg); }
     for (let k = 0; k < 14; k++) poeOvo();
     st.fase = 'granja';
   }
@@ -334,7 +361,7 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
   function limpaFase() {
     raiz.remove(faseGrupo); faseGrupo.traverse(o => { if (o.isInstancedMesh) o.dispose(); });
     faseGrupo = new THREE.Group(); raiz.add(faseGrupo);
-    ovos = []; galinhas = []; bichos = []; colisores.length = 0; agua = null;
+    ovos = []; galinhas = []; bichos = []; porcos = []; jumento = null; st.montado = false; st.caindo = null; colisores.length = 0; agua = null;
   }
 
   // ---------------- ovos (ou conchas, no lago)
@@ -373,12 +400,87 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
 
   // ---------------- controles
   function tecla(cod, apertada) {
-    const k = { w: 'cima', arrowup: 'cima', s: 'baixo', arrowdown: 'baixo', a: 'esq', arrowleft: 'esq', d: 'dir', arrowright: 'dir', ' ': 'pulo' }[cod];
+    const k = { w: 'cima', arrowup: 'cima', s: 'baixo', arrowdown: 'baixo', a: 'esq', arrowleft: 'esq', d: 'dir', arrowright: 'dir', ' ': 'pulo', shift: 'correr', e: 'monta' }[cod];
     if (!k) return false;
-    if (k === 'pulo') { if (apertada && st.y <= .001) st.vy = 4.2; return true; }
+    if (k === 'monta') { if (apertada && !st.teclas.monta) alternaMontaria(); st.teclas.monta = apertada; return true; }
+    if (k === 'pulo') { if (apertada && st.y <= .001 && !st.montado && !st.caindo) st.vy = 4.2; return true; }
     st.teclas[k] = apertada;
     if (apertada && st.piloto) desligaPiloto('jogador voltou');
     return true;
+  }
+  // ---------------- jumento: monta (E), anda um pouco e ele derruba o Luga com um coice
+  function alternaMontaria() {
+    if (!jumento || st.fase !== 'granja' || st.caindo || st.evento === 'veiculo') return;
+    if (st.montado) { st.montado = false; return; }
+    if (Math.hypot(jumento.m.position.x - st.x, jumento.m.position.z - st.z) > 2.6) return;
+    st.montado = true; st.montaT = 0; st.derrubaEm = rnd(4, 8); st.coice = 0;
+    st.x = jumento.m.position.x; st.z = jumento.m.position.z; st.dir = jumento.m.rotation.y;
+    if (st.piloto) desligaPiloto('montou');
+    aoEvento({ tipo: 'jumento', fase: 'monta' }); aoEvento({ tipo: 'zurro' });
+  }
+  function animaJumento(nome) { const a = jumento.acoes[nome]; if (!a || jumento.atual === a) return; if (jumento.atual) jumento.atual.fadeOut(.15); a.reset().fadeIn(.15).play(); if (nome === 'ataque_coice') { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; } jumento.atual = a; }
+  function atualizaMontaria(dt) {
+    if (!jumento) return;
+    const J = jumento;
+    if (st.montado) {
+      st.montaT += dt;
+      J.m.position.x = st.x; J.m.position.z = st.z; J.m.rotation.y = st.dir; if (J.colisor) { J.colisor[0] = st.x; J.colisor[1] = st.z; }
+      if (st.evento === 'veiculo') { st.montado = false; return; }
+      if (st.coice === 0 && st.montaT > st.derrubaEm) { st.coice = .01; animaJumento('ataque_coice'); aoEvento({ tipo: 'zurro' }); }
+      if (st.coice > 0) {
+        st.coice += dt;
+        if (st.coice > .45) { // voa longe
+          st.montado = false; st.coice = 0;
+          const a = st.dir; st.caindo = { t: 0, vx: Math.sin(a) * 4.5, vz: Math.cos(a) * 4.5, vy: 6, rot: 0 };
+          aoEvento({ tipo: 'tombo' });
+        }
+      } else animaJumento(st.andando ? 'galopando' : 'parado');
+    } else if (J.atual !== J.acoes.comendo && J.atual !== J.acoes.ataque_coice) animaJumento('comendo');
+    else if (J.atual === J.acoes.ataque_coice && !st.caindo && !J.atual.isRunning()) animaJumento('comendo');
+    if (st.caindo) {
+      const C = st.caindo; C.t += dt;
+      if (C.t < 2.5) {
+        let nx = st.x + C.vx * dt, nz = st.z + C.vz * dt; nx = Math.max(-LIM + .5, Math.min(LIM - .5, nx)); nz = Math.max(-LIM + .5, Math.min(LIM - .5, nz)); st.x = nx; st.z = nz;
+        C.vy -= 14 * dt; st.y = Math.max(0, st.y + C.vy * dt);
+        if (st.y === 0) { if (!C.chao) { C.chao = true; aoEvento({ tipo: 'baque' }); aoEvento({ tipo: 'jumento', fase: 'caiu' }); } C.vx *= .85; C.vz *= .85; }
+        C.rot = Math.min(1, C.rot + dt * 2.5);
+      } else { C.rot = Math.max(0, C.rot - dt * 2); if (C.rot === 0) st.caindo = null; }
+    }
+  }
+  // porcos: passeiam; com o Luga perto, fogem; correndo dá pra pegar
+  let ultimoPorco = 0;
+  function atualizaPorcos(dt, t) {
+    for (const p of porcos) {
+      const u = p.userData; u.fase += dt;
+      const dx = p.position.x - st.x, dz = p.position.z - st.z, d = Math.hypot(dx, dz);
+      let vx = 0, vz = 0, vel = 0;
+      if (u.pego > 0) { u.pego -= dt; u.corpo.rotation.z = Math.sin(u.pego * 20) * .5; u.corpo.position.y = Math.abs(Math.sin(u.pego * 8)) * .4; if (u.pego <= 0) { u.corpo.rotation.z = 0; u.corpo.position.y = 0; u.alvo.set(rnd(-12, 12), 0, rnd(-12, 12)); u.fugaAte = t + 3; } continue; }
+      if (d < 4.2 && !st.montado || t < (u.fugaAte || 0)) { // foge
+        const k = 1 / (d || 1); vx = dx * k; vz = dz * k; vel = 3.4;
+        if (Math.abs(p.position.x) > LIM - 2) vx -= Math.sign(p.position.x) * 1.2; if (Math.abs(p.position.z) > LIM - 2) vz -= Math.sign(p.position.z) * 1.2;
+        if (Math.random() < dt * 2) { vx += rnd(-.8, .8); vz += rnd(-.8, .8); }
+      } else { // passeia
+        const ax = u.alvo.x - p.position.x, az = u.alvo.z - p.position.z, da = Math.hypot(ax, az);
+        if (da < .3 || Math.random() < dt * .1) u.alvo.set(Math.max(-LIM + 2, Math.min(LIM - 2, p.position.x + rnd(-5, 5))), 0, Math.max(-LIM + 2, Math.min(LIM - 2, p.position.z + rnd(-5, 5))));
+        else { vx = ax / da; vz = az / da; vel = .8; }
+      }
+      if (vel) {
+        const l = Math.hypot(vx, vz) || 1; vx /= l; vz /= l;
+        let nx = p.position.x + vx * vel * dt, nz = p.position.z + vz * vel * dt;
+        nx = Math.max(-LIM + .8, Math.min(LIM - .8, nx)); nz = Math.max(-LIM + .8, Math.min(LIM - .8, nz));
+        for (const [cx, cz, cr] of colisores) { const dd = Math.hypot(nx - cx, nz - cz); if (dd < cr + .5) { const k = (cr + .5) / (dd || 1); nx = cx + (nx - cx) * k; nz = cz + (nz - cz) * k; } }
+        p.position.x = nx; p.position.z = nz;
+        const alvo = Math.atan2(vx, vz); let dd = alvo - p.rotation.y; while (dd > Math.PI) dd -= 6.283; while (dd < -Math.PI) dd += 6.283; p.rotation.y += dd * Math.min(1, dt * 8);
+      }
+      const ritmo = vel > 1 ? 18 : 7;
+      for (const pe of u.pernas) pe.piv.rotation.x = vel ? Math.sin(u.fase * ritmo + pe.f) * (vel > 1 ? .7 : .35) : 0;
+      u.corpo.position.y = vel > 1 ? Math.abs(Math.sin(u.fase * ritmo)) * .06 : 0;
+      // pegou!
+      if (d < .85 && !st.montado && !st.caindo && st.y < .5) {
+        u.pego = 1.6; aoEvento({ tipo: 'oinc' });
+        if (t - ultimoPorco > 12) { ultimoPorco = t; aoEvento({ tipo: 'porco' }); }
+      } else if (vel > 1 && Math.random() < dt * .25) aoEvento({ tipo: 'oinc', baixo: true });
+    }
   }
   function ligaPiloto() { st.piloto = true; st.pilotoAte = performance.now() + 10 * 60e3; aoEvento({ tipo: 'piloto', ligado: true }); }
   function desligaPiloto(motivo) { if (!st.piloto) return; st.piloto = false; aoEvento({ tipo: 'piloto', ligado: false, motivo }); }
@@ -548,7 +650,8 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
 
     // movimento do Luga
     let mx = 0, mz = 0;
-    if (st.pegando) { /* agachado pegando o ovo: fica parado */ } else if (st.evento === 'veiculo') { // vai até a porteira entregar
+    st.correndo = !!st.teclas.correr && !st.piloto;
+    if (st.caindo) { /* derrubado: não anda */ } else if (st.pegando) { /* agachado pegando o ovo: fica parado */ } else if (st.evento === 'veiculo') { // vai até a porteira entregar
       const [vx, vz] = st.fase === 'lago' ? [0, 4.2] : [0, LIM - 2.3];
       mx = vx - st.x; mz = vz - st.z; if (Math.hypot(mx, mz) < .4) { mx = 0; mz = 0; st.dir = st.fase === 'lago' ? Math.PI : 0; }
     } else {
@@ -563,22 +666,26 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
     }
     const len = Math.hypot(mx, mz);
     st.naAgua = st.fase === 'lago' && naAgua(st.x, st.z);
-    const vel = (st.naAgua ? 2.1 : 2.6) * (1 + (st.pressa - 1) * .45);
-    st.andando = len > .01;
+    const vel = st.montado ? 4.6 : (st.naAgua ? 2.1 : 2.6) * (1 + (st.pressa - 1) * .45) * (st.correndo ? (st.naAgua ? 1.4 : 1.9) : 1);
+    if (st.montado && st.coice > 0) { mx = 0; mz = 0; }
+    st.andando = len > .01 && !(st.montado && st.coice > 0);
     if (st.andando) {
       mx /= len; mz /= len;
       let nx = st.x + mx * vel * dt, nz = st.z + mz * vel * dt;
       nx = Math.max(-LIM + .5, Math.min(LIM - .5, nx)); nz = Math.max(-LIM + .5, Math.min(LIM - .5, nz));
-      for (const [cx, cz, cr] of colisores) { const d = Math.hypot(nx - cx, nz - cz); if (d < cr + .45) { const k = (cr + .45) / (d || 1); nx = cx + (nx - cx) * k; nz = cz + (nz - cz) * k; } }
+      for (const c of colisores) { if (st.montado && jumento && c === jumento.colisor) continue; const [cx, cz, cr] = c; const d = Math.hypot(nx - cx, nz - cz); if (d < cr + .45) { const k = (cr + .45) / (d || 1); nx = cx + (nx - cx) * k; nz = cz + (nz - cz) * k; } }
       st.x = nx; st.z = nz;
       const alvo = Math.atan2(mx, mz); let dd = alvo - st.dir; while (dd > Math.PI) dd -= 6.283; while (dd < -Math.PI) dd += 6.283; st.dir += dd * Math.min(1, dt * 10);
     }
-    if (st.vy || st.y > 0) { st.vy -= 12 * dt; st.y = Math.max(0, st.y + st.vy * dt); if (st.y === 0) st.vy = 0; }
+    if (!st.caindo && (st.vy || st.y > 0)) { st.vy -= 12 * dt; st.y = Math.max(0, st.y + st.vy * dt); if (st.y === 0) st.vy = 0; }
+    atualizaMontaria(dt);
+    atualizaPorcos(dt, t);
 
     // pega ovo
     for (let i = ovos.length - 1; i >= 0; i--) {
       const o = ovos[i];
       if (Math.hypot(o.m.position.x - st.x, o.m.position.z - st.z) < .75 && st.y < .6) {
+        if (st.montado || st.caindo) continue;
         if (st.fase === 'granja' && maoDir) {
           // na granja ele se agacha, pega com a mão e põe na cesta (um ovo por vez)
           if (st.pegando || st.evento === 'veiculo') continue;
@@ -734,7 +841,7 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
   function completa() { if (st.evento) return; st.contador = st.meta - 1; ganha(1); }
   // câmera enquanto o caminhão/barco está aqui: atrás do Luga, olhando o veículo
   function camVeiculo() { return st.fase === 'lago' ? { pos: [3.5, 6, 13], alvo: [0, .5, -1] } : { pos: [2.2, 6.5, LIM - 10.5], alvo: [.6, 1.2, LIM + 3] }; }
-  return { completa, camVeiculo, trocaFase, PEGA, get veiculo() { return veiculo; }, st, montaGranja, montaLago, atualiza, ligaLuga, tecla, ligaPiloto, desligaPiloto, aplicaAgrado, LIM, ALT_LUGA, raiz };
+  return { get jumento() { return jumento; }, alternaMontaria, completa, camVeiculo, trocaFase, PEGA, get veiculo() { return veiculo; }, st, montaGranja, montaLago, atualiza, ligaLuga, tecla, ligaPiloto, desligaPiloto, aplicaAgrado, LIM, ALT_LUGA, raiz };
 }
 
 // clone de personagem com esqueleto (sem precisar importar o SkeletonUtils aqui)

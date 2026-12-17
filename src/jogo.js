@@ -173,7 +173,13 @@ function atualizaLugaOvos(dt, t) {
   const V = fazenda.veiculo, R = st.raposa;
   let quer;
   const ag = luga.acoes.agachando;
-  if (st.pegando && ag) {
+  if (st.montado && ag) {
+    // montado no jumento: "sentado" (agachado parado) e balançando com o galope
+    if (luga.atual !== ag) { toca('agachando', .15); ag.paused = true; }
+    ag.time = 1.75; quer = null;
+  } else if (st.caindo) {
+    quer = st.caindo.t < 2.5 ? 'reacao_pequena_de_frente' : 'parado';
+  } else if (st.pegando && ag) {
     // agachar: a animação é guiada pelo tempo da pegada (desce, segura, sobe)
     const p = st.pegando.t, A = .95, B = 2.35;
     const k = p < PEGA.desce ? p / PEGA.desce : p < PEGA.solta ? 1 : Math.max(0, 1 - (p - PEGA.solta) / (PEGA.fim - PEGA.solta));
@@ -182,6 +188,7 @@ function atualizaLugaOvos(dt, t) {
     quer = null;
   } else if (gestoAte > t) quer = gesto;
   else if (st.evento === 'veiculo' && st.andando) quer = lago ? nado : 'andando';
+  else if (st.andando && st.correndo && !lago) quer = 'correndo';
   else if (V && V.fase === 'enchendo') quer = lago ? LAGO.parado[0] : 'parado';
   else if (R && R.fase === 'come') quer = Math.floor(t * .7) % 2 ? 'discutindo' : 'gesto_bravo';
   else if (luga.modo === 'feliz' || st.evento === 'veiculo') quer = lago ? 'conversando' : (luga.modo === 'feliz' ? 'danca_da_galinha' : 'comemorando');
@@ -199,7 +206,7 @@ function atualizaLugaOvos(dt, t) {
   if (quer && luga.acoes[quer] && luga.atual !== luga.acoes[quer]) { if (luga.atual === ag) ag.paused = false; toca(quer, .2); }
   if (luga.acoes.andando) luga.acoes.andando.timeScale = 1.25;
   // vira para onde anda; parado ou falando, vira de frente para a câmera
-  let viraPra = (st.andando || st.pegando || st.evento === 'veiculo') ? st.dir : 0;
+  let viraPra = (st.andando || st.pegando || st.evento === 'veiculo' || st.montado || st.caindo) ? st.dir : 0;
 
   if (R && !st.andando && !st.pegando) viraPra = Math.atan2(R.m.position.x - st.x, R.m.position.z - st.z) * .7; // olha para a raposa (meio de frente)
   let dd = viraPra - luga.obj.rotation.y; while (dd > Math.PI) dd -= 6.283; while (dd < -Math.PI) dd += 6.283;
@@ -212,7 +219,11 @@ function atualizaLugaOvos(dt, t) {
   luga.pivo.rotation.z += (rolo - luga.pivo.rotation.z) * Math.min(1, dt * 9);
   const yAgua = lago ? (st.andando && !deFrente ? LC.yNada : LC.yParado + (deFrente ? .1 : 0)) : 0;
   luga.yAgua = (luga.yAgua ?? yAgua) + (yAgua - (luga.yAgua ?? yAgua)) * Math.min(1, dt * 4);
-  luga.obj.position.set(st.x, st.y + luga.yAgua + .02, st.z); luga.z = st.z;
+  const J = fazenda.jumento;
+  const sela = st.montado && J ? .72 + Math.abs(Math.sin(t * (st.andando ? 14 : 2))) * (st.andando ? .12 : .02) + (st.coice > 0 ? Math.sin(st.coice * 30) * .15 : 0) : 0;
+  luga.obj.position.set(st.x, st.y + luga.yAgua + .02 + sela, st.z); luga.z = st.z;
+  // derrubado: cai de costas e depois levanta
+  luga.obj.rotation.x = st.caindo ? -st.caindo.rot * 1.45 : 0;
   sol.position.set(st.x - 6, 14, st.z + 6); sol.target.position.set(st.x, 0, st.z);
   atualizaPlacarOvos();
 }
@@ -243,6 +254,10 @@ function eventoFazenda(ev) {
   if (ev.tipo === 'mangueira') { somMangueira(ev.liga); return; }
   if (ev.tipo === 'pneu') { somPneu(); return; }
   if (ev.tipo === 'buzina') { somBuzina(); return; }
+  if (ev.tipo === 'zurro') { somZurro(); return; }
+  if (ev.tipo === 'oinc') { somOinc(ev.baixo); return; }
+  if (ev.tipo === 'baque') { somBaque(); return; }
+  if (ev.tipo === 'tombo') { gesto = ''; return; }
   if (ev.tipo === 'plimSuave') { somOvo(true); return; }
   if (ev.tipo === 'cocorico') { cocorico(); return; }
   if (ev.tipo === 'fadeIn') { const f = document.getElementById('fade'); f.style.opacity = 1; setTimeout(() => f.style.opacity = 0, 1600); return; }
@@ -535,6 +550,11 @@ function somPneu() {
   const r = ruido(1.4, .35, 1800, 9); if (r) { r.f.frequency.setValueAtTime(1500, r.t0); r.f.frequency.linearRampToValueAtTime(2300, r.t0 + .5); r.f.frequency.linearRampToValueAtTime(1700, r.t0 + 1.4); }
   const a = bip(90, 1.6, 'sawtooth', .07); if (a) a.o.frequency.exponentialRampToValueAtTime(260, a.t0 + 1.5); // motor acelerando
 }
+function somZurro() { // i-ó, i-ó
+  [0, .55, 1.1, 1.65].forEach((d, k) => setTimeout(() => { const a = bip(k % 2 ? 260 : 620, .45, 'sawtooth', .07); if (a) a.o.frequency.linearRampToValueAtTime(k % 2 ? 200 : 760, a.t0 + .4); }, d * 1000));
+}
+function somOinc(baixo) { const a = bip(baixo ? 300 : 420, .18, 'sawtooth', baixo ? .03 : .08); if (a) { a.o.frequency.linearRampToValueAtTime(baixo ? 380 : 650, a.t0 + .08); a.o.frequency.linearRampToValueAtTime(baixo ? 250 : 380, a.t0 + .18); } if (!baixo) setTimeout(() => somOinc(true), 180); }
+function somBaque() { ruido(.35, .6, 160, .7, 'lowpass'); bip(70, .3, 'sine', .15); }
 function somBuzina() { bip(330, .5, 'square', .06); setTimeout(() => bip(330, .7, 'square', .06), 600); }
 function somOvo(suave) { const a = bip(suave ? 1500 : 1180, .12, 'sine', suave ? .07 : .14); if (a) a.o.frequency.exponentialRampToValueAtTime(suave ? 2000 : 1760, a.t0 + .1); }
 function cocorico() { if (Math.random() < .5) return; const a = bip(620, .25, 'triangle', .05); if (a) { a.o.frequency.setValueAtTime(820, a.t0 + .08); a.o.frequency.setValueAtTime(560, a.t0 + .16); } }
@@ -695,7 +715,8 @@ function iniciar(teste) {
     if (!OVOS) return comandoJogo(acao);
     const [k, estado] = String(acao).split(':');
     if (k === 'piloto') { fazenda.st.piloto ? fazenda.desligaPiloto('jogador') : fazenda.ligaPiloto(); return; }
-    const tecla = { cima: 'w', baixo: 's', esq: 'a', dir: 'd', pulo: ' ', pular: ' ' }[k]; if (tecla) fazenda.tecla(tecla, estado !== 'solta');
+    if (k === 'monta') { fazenda.tecla('e', true); fazenda.tecla('e', false); return; }
+    const tecla = { cima: 'w', baixo: 's', esq: 'a', dir: 'd', pulo: ' ', pular: ' ', correr: 'shift' }[k]; if (tecla) fazenda.tecla(tecla, estado !== 'solta');
   });
   // agrado chegou: efeito na hora (ovos do céu ou raposa)
   sock.on('presente', (p) => { if (!OVOS || !p.efeito) return; fazenda.aplicaAgrado(p.efeito); etiquetaAgrado(p, p.efeito); });
