@@ -150,10 +150,26 @@ window.__fz = fazenda;
 if (OVOS) { scene.fog = new THREE.Fog(0xdff0ff, 40, 110); fazenda.montaGranja(); }
 let ociosoDesde = 0, gestoAte = 0, gesto = '';
 const LAGO = { rolo: Math.PI, sinal: -1, h: .35, yNada: -.12, yParado: -.72, parado: ['conversando', 'discutindo', 'conversando_2', 'nao_irritado'] };
+// ---- gestos de conversa guiados pela voz
+const GESTOS = ['conversando', 'conversando_2', 'discutindo', 'nao_irritado', 'conversando'];
+let ultimaVoz = -10, gestoFala = 'conversando', nivelSuave = 0;
+function nivelVoz(t) {
+  let alvo = 0;
+  if (luga.falando && !audioEl.paused && analisador) {
+    analisador.getByteTimeDomainData(ondas); let e = 0;
+    for (let i = 0; i < ondas.length; i += 2) { const v = (ondas[i] - 128) / 128; e += v * v; }
+    alvo = Math.min(1.2, Math.max(0, (Math.sqrt(e / (ondas.length / 2)) - .02) * 6));
+  } else if (luga.falando && (!audioEl.paused || window.speechSynthesis?.speaking)) alvo = .5 + .4 * Math.sin(t * 5.3);
+  nivelSuave += (alvo - nivelSuave) * .3;
+  return nivelSuave;
+}
 function atualizaLugaOvos(dt, t) {
   const st = fazenda.st;
   fazenda.atualiza(dt, t);
   const lago = st.fase === 'lago' && st.naAgua; // na lagoa, só nada quando está na água (na areia anda)
+  // vindo na direção da câmera, nada "de pé" (cabeça e peito pra fora); para os lados e para o fundo, nada de costas
+  const deFrente = lago && st.andando && Math.cos(st.dir) > .3;
+  const nado = deFrente ? 'boiando_na_agua' : 'nadando';
   const V = fazenda.veiculo, R = st.raposa;
   let quer;
   const ag = luga.acoes.agachando;
@@ -165,32 +181,36 @@ function atualizaLugaOvos(dt, t) {
     ag.time = A + (B - A) * (k * k * (3 - 2 * k));
     quer = null;
   } else if (gestoAte > t) quer = gesto;
-  else if (st.evento === 'veiculo' && st.andando) quer = lago ? 'nadando' : 'andando';
+  else if (st.evento === 'veiculo' && st.andando) quer = lago ? nado : 'andando';
   else if (V && V.fase === 'enchendo') quer = lago ? LAGO.parado[0] : 'parado';
   else if (R && R.fase === 'come') quer = Math.floor(t * .7) % 2 ? 'discutindo' : 'gesto_bravo';
   else if (luga.modo === 'feliz' || st.evento === 'veiculo') quer = lago ? 'conversando' : (luga.modo === 'feliz' ? 'danca_da_galinha' : 'comemorando');
-  else if (st.andando) { quer = lago ? 'nadando' : 'andando'; ociosoDesde = t; }
-  else if (lago) { const L = (window.__lagoCfg || LAGO).parado; quer = L[Math.floor(t / 6) % L.length]; }
+  else if (st.andando) { quer = lago ? nado : 'andando'; ociosoDesde = t; }
   else {
-    // parado: fica gesticulando como se estivesse conversando com o chat
-    const parado = t - ociosoDesde;
-    quer = parado < 1.2 ? 'parado' : ['conversando', 'discutindo', 'conversando_2', 'nao_irritado', 'conversando', 'batendo_o_pe'][Math.floor((parado - 1.2) / 6) % 6];
+    // parado: só gesticula ENQUANTO está falando de verdade (segue o volume da voz); calado, fica quieto
+    const nv = nivelVoz(t);
+    if (nv > .1) { if (t - ultimaVoz > .6) gestoFala = GESTOS[Math.floor(Math.random() * GESTOS.length)]; ultimaVoz = t; }
+    const falandoAgora = luga.falando && t - ultimaVoz < .55;
+    if (falandoAgora) { quer = gestoFala; const a = luga.acoes[quer]; if (a) a.timeScale += ((.75 + Math.min(1, nv) * .7) - a.timeScale) * Math.min(1, dt * 6); }
+    else if (lago) quer = 'boiando_na_agua';
+    else { const parado = t - ociosoDesde; quer = parado > 25 && Math.floor(parado / 9) % 3 === 2 ? 'entediado' : 'parado'; }
   }
   if (quer && quer === 'comemorando' && luga.atual === luga.acoes.comemorando && !luga.atual.isRunning()) quer = 'danca_da_galinha';
   if (quer && luga.acoes[quer] && luga.atual !== luga.acoes[quer]) { if (luga.atual === ag) ag.paused = false; toca(quer, .2); }
   if (luga.acoes.andando) luga.acoes.andando.timeScale = 1.25;
   // vira para onde anda; parado ou falando, vira de frente para a câmera
   let viraPra = (st.andando || st.pegando || st.evento === 'veiculo') ? st.dir : 0;
+
   if (R && !st.andando && !st.pegando) viraPra = Math.atan2(R.m.position.x - st.x, R.m.position.z - st.z) * .7; // olha para a raposa (meio de frente)
   let dd = viraPra - luga.obj.rotation.y; while (dd > Math.PI) dd -= 6.283; while (dd < -Math.PI) dd += 6.283;
   luga.obj.rotation.y += dd * Math.min(1, dt * (st.andando ? 10 : 3));
   const LC = window.__lagoCfg || LAGO;
   // nadando de costas: gira o corpo no eixo da direção (barriga pra cima)
   // + inclina a barriga um pouco para a câmera quando nada de lado, para o chat ver o rosto
-  const rolo = lago && st.andando ? LC.rolo + LC.sinal * Math.atan2(-Math.sin(luga.obj.rotation.y) * .9, 1) : 0;
+  const rolo = lago && st.andando && !deFrente ? LC.rolo + LC.sinal * Math.atan2(-Math.sin(luga.obj.rotation.y) * .9, 1) : 0;
   luga.pivo.position.y = LC.h; luga.modelo.position.y = luga.y0 - LC.h;
-  luga.pivo.rotation.z += (rolo - luga.pivo.rotation.z) * Math.min(1, dt * 6);
-  const yAgua = lago ? (st.andando ? LC.yNada : LC.yParado) : 0;
+  luga.pivo.rotation.z += (rolo - luga.pivo.rotation.z) * Math.min(1, dt * 9);
+  const yAgua = lago ? (st.andando && !deFrente ? LC.yNada : LC.yParado + (deFrente ? .1 : 0)) : 0;
   luga.yAgua = (luga.yAgua ?? yAgua) + (yAgua - (luga.yAgua ?? yAgua)) * Math.min(1, dt * 4);
   luga.obj.position.set(st.x, st.y + luga.yAgua + .02, st.z); luga.z = st.z;
   sol.position.set(st.x - 6, 14, st.z + 6); sol.target.position.set(st.x, 0, st.z);
