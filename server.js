@@ -187,6 +187,58 @@ const PRONTAS = [
 const IDEIAS_OVOS = ['os ovos tão brotando do chão que nem milagre', 'com esses ovos o caminhão vai chegar mais cedo', 'a cesta tá pesando que nem consciência de político, de tanto ovo', 'a raposa vai morrer de inveja desses ovos', 'até as galinhas tão com ciúme, que eu nunca vi tanto ovo', 'com esse tanto de ovo eu chego nos mil antes da novela', 'vou fazer uma omelete do tamanho da praça', 'vou dar um nome pra cada ovo desses, começando por Valdemar', 'agora o jumento vai ter que me respeitar', 'vou vender esses ovos e comprar uma galinha de estimação de raça'];
 const IDEIAS_LAGO = ['tá chovendo concha nessa lagoa que é uma beleza', 'com essas conchas o barco chega rapidinho', 'vou fazer um colar de concha pra véia', 'o caranguejo vai ficar roxo de inveja', 'vou vender essas conchas pros turistas pelo triplo'];
 const COISAS_DE_VELHO = ['os véi do dominó da praça vão tudo ficar com inveja', 'vou fazer uma fezinha na loteria, que o véi adora um bingo', 'vou jogar a noite toda no bingo da igreja', 'vou comprar um rádio de pilha novo pra ouvir o jogo na calçada', 'vou pagar uma rodada de caldo de cana pros véi da praça', 'vou trocar a cadeira de balanço que range', 'vou comprar o remédio da pressão sem pedir desconto', 'vou no forró de sábado e danço com a véia até amanhecer', 'vou assistir a novela numa TV de tubo novinha', 'vou levar a véia no rodízio de pizza', 'vou mandar consertar a dentadura', 'vou contar pra todo mundo na fila do banco', 'vou comprar um chapéu de palha novo pra ir na missa', 'vou comprar milho pra dar pros pombos da praça', 'vou ganhar dos netos no dominó e ainda pagar o sorvete', 'vou comprar um pijama listrado novo', 'vou na quermesse e compro todas as fichas da pescaria', 'vou pagar o fiado da padaria de três anos', 'vou passar na lotérica e fazer um jogo com os números da dentadura', 'vou mostrar pros véi do banco da praça quem é que manda agora'];
+// agradecimento NA HORA: sai junto com os ovos aparecendo (frases prontas, sem esperar a IA)
+const AGRADECE_OVO = [
+  (n) => `Ôôô, ${n}! Olha os ovos brotando do chão! Valeu demais!`,
+  (n) => `Eita, ${n}, choveu ovo na granja! Deus te pague!`,
+  (n) => `${n}, que beleza! Ovo nascendo que nem capim! Obrigadão!`,
+  (n) => `Olha aí, ${n}! A granja tá enchendo de ovo! Valeu, coração!`,
+  (n) => `${n}, tu é das boas! Ovo pra todo lado! Obrigado!`,
+  (n) => `Eita, ${n}! Os véi do dominó vão morrer de inveja desses ovos! Valeu!`,
+  (n) => `${n}, minha Nossa Senhora, quanto ovo! Obrigado, viu?`,
+  (n) => `Opa, ${n}! Ovo brotando que é uma beleza! O caminhão vem já já!`,
+  (n) => `${n}, abençoado! Tá nascendo ovo até debaixo da vaca! Valeu!`,
+  (n) => `Que coisa linda, ${n}! Olha esse tanto de ovo! Obrigado!`,
+];
+const AGRADECE_OVO_GRANDE = [
+  (n) => `${n}, MEU DEUS DO CÉU! É ovo que não acaba mais! Tô rico!`,
+  (n) => `Valha-me, ${n}! Encheu a granja inteira de ovo! Vou comprar uma boiada!`,
+  (n) => `${n}, que é isso?! É um mar de ovo! Os véi da praça vão desmaiar! Obrigado!`,
+];
+const AGRADECE_CONCHA = [
+  (n) => `Ôôô, ${n}! Olha as conchas brotando na lagoa! Valeu demais!`,
+  (n) => `Eita, ${n}, choveu concha! Deus te pague!`,
+  (n) => `${n}, que beleza de concha! Obrigadão!`,
+  (n) => `Olha aí, ${n}! A lagoa tá cheia de concha! Valeu, coração!`,
+];
+function agradecimentoJa(lista) {
+  const nomes = lista.map(i => limpaNome(i.nome, i.arroba));
+  const juntos = nomes.length === 1 ? nomes[0] : nomes.slice(0, -1).join(', ') + ' e ' + nomes[nomes.length - 1];
+  const lagoa = sessao.fase === 'lago';
+  if (lista[0].efeito === 'atrapalha') return daPilha(lagoa ? 'broncaLago' : 'bronca', lagoa ? BRONCAS_LAGO : BRONCAS)(juntos, nomes.length > 1) + ' ' + (lagoa ? daPilha('broncaRestoLago', BRONCA_RESTO_LAGO) : daPilha('broncaResto', BRONCA_RESTO));
+  const grande = lista.some(i => (i.ovos || 0) >= 500);
+  return (lagoa ? daPilha('agrConcha', AGRADECE_CONCHA) : grande ? daPilha('agrGrande', AGRADECE_OVO_GRANDE) : daPilha('agrOvo', AGRADECE_OVO))(juntos);
+}
+async function agradeceJa() {
+  if (sessao.agradecendo || !sessao.gratidao.length) return;
+  // junta quem mandou no mesmo instante (até 3, do mesmo tipo)
+  const idade = Date.now() - Math.min(...sessao.gratidao.map(i => i.t));
+  if (idade < 300 && sessao.gratidao.length < 3) { clearTimeout(agradeceJa.tm); agradeceJa.tm = setTimeout(agradeceJa, 300 - idade); return; }
+  sessao.gratidao.sort((a, b) => (b.valor || 0) - (a.valor || 0) || a.t - b.t);
+  const ef = sessao.gratidao[0].efeito || 'ajuda';
+  const grupo = sessao.gratidao.filter(i => (i.efeito || 'ajuda') === ef).slice(0, 3);
+  sessao.gratidao = sessao.gratidao.filter(i => !grupo.includes(i));
+  sessao.agradecendo = true;
+  try {
+    const txt = semPresente(agradecimentoJa(grupo)).slice(0, 300);
+    const { audio, qual } = await gerarAudio(txt, true, false);
+    const id = randomUUID(); sessao.urgentes.add(id);
+    console.log('Fala enviada: [agradecimento na hora x' + grupo.length + ']', grupo.map(i => i.nome).join(', '), '|', txt.slice(0, 70), '| voz:', qual);
+    io.emit('fala', { id, urgente: true, tipo: 'presente', nome: grupo[0].nome, arroba: grupo[0].arroba || '', foto: grupo[0].foto || '', presenteImg: grupo[0].giftImg || null, qtd: grupo[0].qtd || 1, tamanho: grupo[0].tamanho || '', resposta: txt, audio, efeito: ef, pessoas: grupo.map(i => ({ nome: i.nome, arroba: i.arroba || '', foto: i.foto || '', presenteImg: i.giftImg || null, qtd: i.qtd || 1 })) });
+    sessao.agradecendo = id;
+    setTimeout(() => { if (sessao.agradecendo === id) { sessao.agradecendo = null; sessao.urgentes.delete(id); agradeceJa(); } }, 12000);
+  } catch (e) { console.log('Erro no agradecimento:', e.message); sessao.agradecendo = null; setTimeout(agradeceJa, 500); }
+}
 async function agradecimento(lista) {
   const nomes = lista.map(i => limpaNome(i.nome, i.arroba));
   const juntos = nomes.length === 1 ? nomes[0] : nomes.slice(0, -1).join(', ') + ' e ' + nomes[nomes.length - 1];
@@ -512,9 +564,14 @@ async function gerarAudio(texto, feliz, guardar) {
 }
 
 // ---------------- fila de falas
-const sessao = { fila: [], ocupado: false, pendentes: 0, ultimaFala: Date.now(), ultimoTocou: 0, ultimaChegada: 0, voz: FISH_VOICE_ID, recentes: [], agrados: [], vistos: new Map(), respondidos: new Map(), ultimoErro: '' };
+const sessao = { fila: [], ocupado: false, pendentes: 0, ultimaFala: Date.now(), ultimoTocou: 0, ultimaChegada: 0, voz: FISH_VOICE_ID, recentes: [], agrados: [], vistos: new Map(), respondidos: new Map(), ultimoErro: '', gratidao: [], urgentes: new Set(), agradecendo: null };
 function enfileira(item) {
   item.t = Date.now();
+  if (item.tipo === 'presente') {
+    const ja = sessao.gratidao.find(i => i.nome === item.nome && (i.efeito || 'ajuda') === (item.efeito || 'ajuda'));
+    if (ja) { ja.qtd += item.qtd || 1; ja.valor += item.valor || 0; ja.ovos = (ja.ovos || 0) + (item.ovos || 0); } else sessao.gratidao.push(item);
+    agradeceJa(); return;
+  }
   if (item.tipo === 'jogo') { sessao.fila = sessao.fila.filter(i => i.tipo !== 'jogo'); sessao.fila.unshift(item); processa(); return; } // comentário do jogo vai na frente
   sessao.fila.push(item);
   const agora = Date.now();
@@ -794,8 +851,9 @@ io.on('connection', (s) => {
     ultimaFalaJogo = Date.now();
     enfileira({ tipo: 'jogo', nome: '', texto: txt });
   });
-  s.on('tocou', () => {
+  s.on('tocou', (id) => {
     if (telaVoz && s.id !== telaVoz) return;
+    if (sessao.urgentes.has(id)) { sessao.urgentes.delete(id); if (sessao.agradecendo === id) sessao.agradecendo = null; agradeceJa(); return; }
     sessao.pendentes = Math.max(0, sessao.pendentes - 1); sessao.ultimoTocou = Date.now(); processa();
   });
 });

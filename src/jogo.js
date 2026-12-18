@@ -636,9 +636,12 @@ function somDosPassos() {
   for (const m of [.25, .75]) if ((faseAnt < m && fase >= m) || (faseAnt > fase && m < fase)) passo(pe++ % 2);
   faseAnt = fase;
 }
+// corta a fala atual (quando chega um agradecimento, ele fala na hora)
+let cortaFala = null;
 async function tocarAudio(texto, url) {
   let dur = Math.max(2.5, texto.length / 14);
   let tocou = false, fim; const acabou = new Promise(r => fim = r);
+  cortaFala = () => { try { audioEl.pause(); } catch { } try { speechSynthesis.cancel(); } catch { } fim('cortada'); };
   if (url && somDaFala) {
     try {
       audioEl.src = url; await amplifica(); await audioEl.play(); tocou = true;
@@ -651,26 +654,39 @@ async function tocarAudio(texto, url) {
     const u = new SpeechSynthesisUtterance(texto); u.lang = 'pt-BR'; u.pitch = .7; u.onend = () => fim(); u.onerror = () => fim(); speechSynthesis.speak(u); tocou = true;
   }
   if (!tocou) setTimeout(() => fim(), dur * 1000);
-  await Promise.race([acabou, new Promise(r => setTimeout(r, (dur + 6) * 1000))]);
+  const r = await Promise.race([acabou, new Promise(r => setTimeout(r, (dur + 6) * 1000))]);
+  cortaFala = null;
+  return r;
 }
 
 // ---------------- fila de falas (o servidor manda; esta tela toca e avisa quando terminou)
 const fila = []; let tocando = false; const vistas = new Set();
+let falaAtual = null, inicioFala = 0, pulaEspera = null;
 function recebeFala(f) { if (vistas.has(f.id)) return; vistas.add(f.id); if (vistas.size > 300) vistas.clear();
+  if (f.urgente) {
+    // agradecimento: passa na frente de tudo e interrompe o que ele estiver falando (a fala cortada repete depois, se estava no começo)
+    fila.unshift(f);
+    if (tocando && falaAtual && !falaAtual.urgente) {
+      const metade = (performance.now() - inicioFala) / 1000 > Math.max(2.5, (falaAtual.resposta || '').length / 14) * .6;
+      if (!metade) { const c = { ...falaAtual }; fila.splice(1, 0, c); falaAtual.repetir = true; }
+      if (cortaFala) cortaFala(); if (pulaEspera) pulaEspera();
+    } else proxima();
+    return;
+  }
   if (f.tipo === 'jogo') { for (let i = fila.length - 1; i >= 0; i--) if (fila[i].tipo === 'jogo') { const m = fila.splice(i, 1)[0]; if (m.onDone) m.onDone(); } fila.unshift(f); proxima(); return; }
   if (f.tipo !== 'monologo') for (let i = fila.length - 1; i >= 0; i--) if (fila[i].tipo === 'monologo') { const m = fila.splice(i, 1)[0]; if (m.onDone) m.onDone(); } /* quem comentou passa na frente do resmungo */
   fila.push(f); proxima(); } // a ordem (3 agrados, 2 comentários) já vem certa do servidor
 async function proxima() {
   if (tocando || !fila.length || !luga.obj) { if (!luga.obj && fila.length) setTimeout(proxima, 500); return; }
   tocando = true;
-  const f = fila.shift();
+  const f = fila.shift(); falaAtual = f; inicioFala = performance.now();
   const presente = f.tipo === 'presente';
   mostraBalao(f);
   if (OVOS) {
     if (presente) { luga.modo = f.efeito === 'atrapalha' ? 'andar' : 'feliz'; if (f.efeito !== 'atrapalha') confete(); else { gesto = 'gesto_bravo'; gestoAte = performance.now() / 1000 + 2.5; } }
     luga.falando = f.tipo !== 'monologo' || !fazenda.st.andando;
-    await Promise.all([tocarAudio(f.resposta, f.audio), new Promise(r => setTimeout(r, presente ? 4000 : Math.max(1800, (f.pergunta || '').length * 70)))]);
-    luga.falando = false; luga.modo = 'andar';
+    await Promise.all([tocarAudio(f.resposta, f.audio), new Promise(r => { pulaEspera = r; setTimeout(r, presente ? 3000 : Math.max(1800, (f.pergunta || '').length * 70)); })]);
+    pulaEspera = null; luga.falando = false; if (!(fila[0] && fila[0].urgente)) luga.modo = 'andar';
   } else if (presente && emCorrida()) {
     // correndo: comemora sem parar de correr
     confete(); luga.falando = true;
@@ -697,8 +713,8 @@ async function proxima() {
   }
   balao.classList.remove('entra'); balao.classList.add('sai');
   setTimeout(() => { balao.classList.remove('sai'); if (!tocando) escondeBalao(); }, 300);
-  if (f.onDone) f.onDone();
-  await new Promise(r => setTimeout(r, 450));
+  if (f.onDone && !f.repetir) f.onDone();
+  await new Promise(r => setTimeout(r, fila[0] && fila[0].urgente ? 60 : 450));
   tocando = false; proxima();
 }
 
