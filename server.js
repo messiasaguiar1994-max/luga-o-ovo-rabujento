@@ -212,9 +212,10 @@ function efeitoDoAgrado(nome, moedas, qtd) {
   const q = Math.max(1, qtd || 1);
   if (/^gg$|\bgg\b/.test(n)) return { tipo: 'atrapalha', qtd: 10 * q };
   if (/donut|rosquinha|doughnut/.test(n)) return { tipo: 'atrapalha', qtd: 100 * q };
-  if (/capy|capivara/.test(n)) return { tipo: 'ajuda', qtd: 100 * q };
-  if (/rose|rosa/.test(n)) return { tipo: 'ajuda', qtd: 10 * q };
-  return { tipo: 'ajuda', qtd: Math.max(10, Math.round((moedas || 1) * 10)) * q }; // outros agrados também ajudam
+  // quanto mais diamantes vale o agrado, muito mais ovos aparecem (30 ovos por diamante)
+  if (/rose|rosa/.test(n)) return { tipo: 'ajuda', qtd: 30 * q };
+  if (/capy|capivara/.test(n)) return { tipo: 'ajuda', qtd: Math.max(30, (moedas || 99) * 30) * q };
+  return { tipo: 'ajuda', qtd: Math.max(30, Math.round((moedas || 1) * 30)) * q };
 }
 const BRONCAS = [
   (n) => `Xô, raposa safada! Larga meus ovos! E você, ${n}, que soltou essa bicha!`,
@@ -318,6 +319,8 @@ JOGO_FALAS.ovos = {
   granja: ['De volta pra granja! As galinhas tavam com saudade, eu não.', 'Outro dia de trabalho. Bora catar ovo, Luga!'],
   piloto: ['Vou trabalhar sozinho um pouco, que o patrão foi tomar um café.', 'Deixa comigo, eu cato sozinho. Como sempre, aliás.'],
   porco: ['Peguei! Peguei o porco! Agora volta pro chiqueiro, sem-vergonha!', 'Porco fujão! Na minha idade eu ainda corro mais que você!', 'Te peguei, toicinho! Vai fugir pra onde agora?', 'Esse porco acha que é atleta. Peguei!'],
+  porcoMonta: ['Eita, montei no porco! Corre, toicinho, corre!', 'Isso aqui não é cavalo, mas serve. Bora, porco!', 'Olha o vaqueiro do chiqueiro! Upa, porquinho!'],
+  porcoCaiu: ['Até o porco me derruba! Que vergonha, meu Deus!', 'Porco traidor! Vai virar torresmo!', 'Ai! Caí do porco! Ninguém conta pros véi do dominó!'],
   monta: ['Bora, jumento! Hoje tu me leva pra praça!', 'Segura, Luga! Esse jumento tem cara de traidor...', 'Montei! Agora eu sou o vaqueiro da granja!'],
   caiu: ['Ai, minha coluna! Jumento desgraçado!', 'Me derrubou! Eu sabia que esse jumento não prestava!', 'Caí de novo! Esse bicho é pior que a raposa!', 'Ai, ai, ai... Alguém chama o doutor, que o jumento me quebrou!'],
   pilotoFim: ['Pronto, voltou o patrão. Agora me ajuda aí!', 'Cansei de trabalhar sozinho. Cadê o patrão?'],
@@ -336,7 +339,7 @@ function falaDoJogo(ev) {
   if (ev.tipo === 'veiculo') return daPilha('veic' + ev.fase, ev.fase === 'lago' ? JOGO_FALAS.ovos.veiculoLago : JOGO_FALAS.ovos.veiculo);
   if (ev.tipo === 'fase') sessao.fase = ev.fase;
   if (ev.tipo === 'fase') return daPilha('fase' + ev.fase, ev.fase === 'lago' ? JOGO_FALAS.ovos.lago : JOGO_FALAS.ovos.granja);
-  if (ev.tipo === 'porco') return daPilha('porco', JOGO_FALAS.ovos.porco);
+  if (ev.tipo === 'porco') return ev.fase === 'monta' ? daPilha('porcoMonta', JOGO_FALAS.ovos.porcoMonta) : ev.fase === 'caiu' ? daPilha('porcoCaiu', JOGO_FALAS.ovos.porcoCaiu) : daPilha('porco', JOGO_FALAS.ovos.porco);
   if (ev.tipo === 'jumento') return daPilha('jumento' + ev.fase, ev.fase === 'monta' ? JOGO_FALAS.ovos.monta : JOGO_FALAS.ovos.caiu);
   if (ev.tipo === 'piloto') return daPilha('piloto' + ev.ligado, ev.ligado ? JOGO_FALAS.ovos.piloto : JOGO_FALAS.ovos.pilotoFim);
   return null;

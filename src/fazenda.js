@@ -361,18 +361,18 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
   function limpaFase() {
     raiz.remove(faseGrupo); faseGrupo.traverse(o => { if (o.isInstancedMesh) o.dispose(); });
     faseGrupo = new THREE.Group(); raiz.add(faseGrupo);
-    ovos = []; galinhas = []; bichos = []; porcos = []; jumento = null; st.montado = false; st.caindo = null; colisores.length = 0; agua = null;
+    ovos = []; galinhas = []; bichos = []; porcos = []; jumento = null; st.montado = false; st.montaria = null; porcoMontado = null; st.caindo = null; colisores.length = 0; agua = null;
   }
 
   // ---------------- ovos (ou conchas, no lago)
   function poeOvo(x, z) {
     if (x === undefined) { for (let k = 0; k < 40; k++) { x = rnd(-LIM + 1, LIM - 1); z = rnd(-LIM + 1, LIM - 1); if (livre(x, z, .6) && Math.hypot(x - st.x, z - st.z) > 2.5 && (st.fase !== 'lago' || naAgua(x, z, 1))) break; } }
     const m = st.fase === 'lago' || st.indoPraLago ? concha() : new THREE.Mesh(geoOvo, matOvo[Math.random() < .35 ? 1 : 0]);
-    m.position.set(x, st.fase === 'lago' ? .05 : .14, z); m.rotation.y = Math.random() * 6; m.castShadow = true;
+    m.position.set(x, st.fase === 'lago' ? .05 : .14, z); m.rotation.y = Math.random() * 6; m.castShadow = false;
     faseGrupo.add(m); ovos.push({ m, fase: Math.random() * 6 });
   }
   const geoBrilho = new THREE.RingGeometry(.05, .16, 16), matBrilho = new THREE.MeshBasicMaterial({ color: 0xfff3a0, transparent: true, opacity: .9, side: THREE.DoubleSide, depthWrite: false });
-  function maxNoChao() { return st.fase === 'lago' ? 18 : 16; }
+  function maxNoChao() { return st.fase === 'lago' ? 70 : 160; }
 
   // ---------------- Luga
   let luga = null, cestaObj = null, maoEsq = null, maoDir = null;
@@ -409,40 +409,70 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
     return true;
   }
   // ---------------- jumento: monta (E), anda um pouco e ele derruba o Luga com um coice
+  let porcoMontado = null;
   function alternaMontaria() {
-    if (!jumento || st.fase !== 'granja' || st.caindo || st.evento === 'veiculo') return;
-    if (st.montado) { st.montado = false; return; }
-    if (Math.hypot(jumento.m.position.x - st.x, jumento.m.position.z - st.z) > 2.6) return;
-    st.montado = true; st.montaT = 0; st.derrubaEm = rnd(4, 8); st.coice = 0;
-    st.x = jumento.m.position.x; st.z = jumento.m.position.z; st.dir = jumento.m.rotation.y;
+    if (st.fase !== 'granja' || st.caindo || st.evento === 'veiculo') return;
+    if (st.montado) { desmonta(); return; }
+    // o mais perto: jumento ou um dos porcos
+    let alvo = null, melhor = 1e9;
+    if (jumento) { const d = Math.hypot(jumento.m.position.x - st.x, jumento.m.position.z - st.z); if (d < 2.6) { alvo = 'jumento'; melhor = d; } }
+    for (const p of porcos) { const d = Math.hypot(p.position.x - st.x, p.position.z - st.z); if (d < 1.9 && d < melhor && !(p.userData.pego > 0)) { alvo = p; melhor = d; } }
+    if (!alvo) return;
+    st.montado = true; st.montaT = 0; st.coice = 0;
     if (st.piloto) desligaPiloto('montou');
-    aoEvento({ tipo: 'jumento', fase: 'monta' }); aoEvento({ tipo: 'zurro' });
+    if (alvo === 'jumento') {
+      st.montaria = 'jumento'; porcoMontado = null; st.derrubaEm = rnd(4, 8);
+      st.x = jumento.m.position.x; st.z = jumento.m.position.z; st.dir = jumento.m.rotation.y;
+      aoEvento({ tipo: 'jumento', fase: 'monta' }); aoEvento({ tipo: 'zurro' });
+    } else {
+      st.montaria = 'porco'; porcoMontado = alvo; st.derrubaEm = rnd(8, 14);
+      st.x = alvo.position.x; st.z = alvo.position.z; st.dir = alvo.rotation.y; alvo.userData.v.set(0, 0);
+      aoEvento({ tipo: 'porco', fase: 'monta' }); aoEvento({ tipo: 'oinc' });
+    }
   }
+  function desmonta() { st.montado = false; if (porcoMontado) { porcoMontado.userData.medo = 2; porcoMontado.userData.livreAte = performance.now() / 1000 + 3; } porcoMontado = null; st.montaria = null; }
   function animaJumento(nome) { const a = jumento.acoes[nome]; if (!a || jumento.atual === a) return; if (jumento.atual) jumento.atual.fadeOut(.15); a.reset().fadeIn(.15).play(); if (nome === 'ataque_coice') { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; } jumento.atual = a; }
   function atualizaMontaria(dt) {
-    if (!jumento) return;
+    if (st.montado && st.montaria === 'porco' && porcoMontado) {
+      const P = porcoMontado, u = P.userData; st.montaT += dt;
+      P.position.x = st.x; P.position.z = st.z; P.rotation.y = st.dir; u.fase += dt;
+      if (st.evento === 'veiculo') { desmonta(); return; }
+      for (const pe of u.pernas) pe.piv.rotation.x = st.andando ? Math.sin(u.fase * 20 + pe.f) * .8 : 0;
+      u.corpo.position.y = st.andando ? Math.abs(Math.sin(u.fase * 20)) * .07 : 0;
+      if (st.andando && Math.random() < dt * .6) aoEvento({ tipo: 'oinc', baixo: true });
+      // o porco também se cansa e joga o Luga longe
+      if (st.coice === 0 && st.montaT > st.derrubaEm) { st.coice = .01; aoEvento({ tipo: 'oinc' }); }
+      if (st.coice > 0) {
+        st.coice += dt; u.corpo.rotation.x = -Math.sin(Math.min(1, st.coice / .45) * Math.PI) * .7;
+        if (st.coice > .45) { u.corpo.rotation.x = 0; const a = st.dir; desmonta(); st.coice = 0; st.caindo = { t: 0, vx: Math.sin(a) * 3.5, vz: Math.cos(a) * 3.5, vy: 5.5, rot: 0, porco: true }; aoEvento({ tipo: 'tombo' }); }
+      }
+    }
+    if (!jumento) { atualizaQueda(dt); return; }
     const J = jumento;
-    if (st.montado) {
+    if (st.montado && st.montaria === 'jumento') {
       st.montaT += dt;
       J.m.position.x = st.x; J.m.position.z = st.z; J.m.rotation.y = st.dir; if (J.colisor) { J.colisor[0] = st.x; J.colisor[1] = st.z; }
-      if (st.evento === 'veiculo') { st.montado = false; return; }
+      if (st.evento === 'veiculo') { desmonta(); return; }
       if (st.coice === 0 && st.montaT > st.derrubaEm) { st.coice = .01; animaJumento('ataque_coice'); aoEvento({ tipo: 'zurro' }); }
       if (st.coice > 0) {
         st.coice += dt;
         if (st.coice > .45) { // voa longe
-          st.montado = false; st.coice = 0;
+          desmonta(); st.coice = 0;
           const a = st.dir; st.caindo = { t: 0, vx: Math.sin(a) * 4.5, vz: Math.cos(a) * 4.5, vy: 6, rot: 0 };
           aoEvento({ tipo: 'tombo' });
         }
       } else animaJumento(st.andando ? 'galopando' : 'parado');
     } else if (J.atual !== J.acoes.comendo && J.atual !== J.acoes.ataque_coice) animaJumento('comendo');
     else if (J.atual === J.acoes.ataque_coice && !st.caindo && !J.atual.isRunning()) animaJumento('comendo');
+    atualizaQueda(dt);
+  }
+  function atualizaQueda(dt) {
     if (st.caindo) {
       const C = st.caindo; C.t += dt;
       if (C.t < 2.5) {
         let nx = st.x + C.vx * dt, nz = st.z + C.vz * dt; nx = Math.max(-LIM + .5, Math.min(LIM - .5, nx)); nz = Math.max(-LIM + .5, Math.min(LIM - .5, nz)); st.x = nx; st.z = nz;
         C.vy -= 14 * dt; st.y = Math.max(0, st.y + C.vy * dt);
-        if (st.y === 0) { if (!C.chao) { C.chao = true; aoEvento({ tipo: 'baque' }); aoEvento({ tipo: 'jumento', fase: 'caiu' }); } C.vx *= .85; C.vz *= .85; }
+        if (st.y === 0) { if (!C.chao) { C.chao = true; aoEvento({ tipo: 'baque' }); aoEvento(C.porco ? { tipo: 'porco', fase: 'caiu' } : { tipo: 'jumento', fase: 'caiu' }); } C.vx *= .85; C.vz *= .85; }
         C.rot = Math.min(1, C.rot + dt * 2.5);
       } else { C.rot = Math.max(0, C.rot - dt * 2); if (C.rot === 0) st.caindo = null; }
     }
@@ -451,6 +481,7 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
   let ultimoPorco = 0;
   function atualizaPorcos(dt, t) {
     for (const p of porcos) {
+      if (p === porcoMontado) continue;
       const u = p.userData; u.fase += dt;
       if (!u.v) { u.v = new THREE.Vector2(); u.medo = 0; u.lado = Math.random() < .5 ? -1 : 1; }
       const dx = p.position.x - st.x, dz = p.position.z - st.z, d = Math.hypot(dx, dz);
@@ -460,7 +491,7 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
         continue;
       }
       // fica com medo quando o Luga chega perto andando (ou encosta); o medo passa devagar
-      if (!st.montado && !st.caindo && (d < 3.6 && st.andando || d < 1.6)) u.medo = 1.6; else u.medo = Math.max(0, u.medo - dt);
+      if (!st.montado && !st.caindo && t > (u.livreAte || 0) - 1 && (d < 3.6 && st.andando || d < 1.6)) u.medo = 1.6; else u.medo = Math.max(0, u.medo - dt);
       let qx = 0, qz = 0, rapido = 0;
       if (u.medo > 0) {
         qx = dx / (d || 1); qz = dz / (d || 1); rapido = 3.4;
@@ -539,7 +570,7 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
     if (ef.tipo === 'ajuda') st.aparecer += ef.qtd; else roubo(ef.qtd);
   }
   // ovos de agrado: surgem por mágica, um a um, espalhados perto do Luga, para ele catar
-  const MAX_MAGICOS = 260;
+  const MAX_MAGICOS = 350;
   let proxMagico = 0, seqMagico = 0;
   function surgeOvo() {
     let x, z;
@@ -635,11 +666,11 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
     // ovos mágicos aparecendo (quanto mais na fila, mais rápido aparecem)
     if (st.aparecer > 0 && st.evento !== 'veiculo' && !st.trocando && ovos.length < MAX_MAGICOS) {
       proxMagico -= dt;
-      while (proxMagico <= 0 && st.aparecer > 0 && ovos.length < MAX_MAGICOS) { surgeOvo(); st.aparecer--; proxMagico += 1 / Math.min(30, 7 + st.aparecer / 6); }
+      while (proxMagico <= 0 && st.aparecer > 0 && ovos.length < MAX_MAGICOS) { surgeOvo(); st.aparecer--; proxMagico += 1 / Math.min(45, 10 + st.aparecer / 5); }
     } else { proxMagico = 0; if (!st.aparecer) seqMagico = 0; }
     for (const o of ovos) if (o.surge !== undefined && o.surge < 1) { o.surge = Math.min(1, o.surge + dt * 4); const k = o.surge; o.m.scale.setScalar(k < .7 ? k / .7 * 1.25 : 1.25 - (k - .7) / .3 * .25); }
     // muitos ovos no chão: o Luga cata mais rápido
-    st.pressa = 1 + Math.min(2, Math.max(0, ovos.length - 6) / 20);
+    st.pressa = 1 + Math.min(1.5, Math.max(0, ovos.length - 70) / 80); // granja lotada de agrado: cata ainda mais rápido
     // água ondulando
     if (agua) { const p = agua.geometry.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i); p.setZ(i, Math.sin(x * .6 + t * 1.4) * .05 + Math.cos(y * .5 + t * 1.1) * .05); } p.needsUpdate = true; agua.geometry.computeVertexNormals(); }
     // galinhas ciscando e botando ovo
@@ -652,7 +683,7 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
       if (d > .05) { v.normalize(); gl.position.addScaledVector(v, dt * (fugindo ? 2.4 : .7)); gl.rotation.y = Math.atan2(v.x, v.z); }
       u.cab.position.y = .52 + Math.abs(Math.sin(u.fase * 6)) * .04 - (Math.sin(u.fase * 1.3) > .7 ? .12 : 0); // cisca
       u.botaEm -= dt;
-      if (u.botaEm <= 0) { u.botaEm = rnd(6, 16); if (ovos.length < maxNoChao() && st.evento !== 'veiculo') { poeOvo(gl.position.x - Math.sin(gl.rotation.y) * .3, gl.position.z - Math.cos(gl.rotation.y) * .3); aoEvento({ tipo: 'cocorico' }); } }
+      if (u.botaEm <= 0) { u.botaEm = rnd(2, 5); if (ovos.length < maxNoChao() && st.evento !== 'veiculo') { poeOvo(gl.position.x - Math.sin(gl.rotation.y) * .3, gl.position.z - Math.cos(gl.rotation.y) * .3); aoEvento({ tipo: 'cocorico' }); } }
     }
     // no lago e sem galinhas: aparecem conchas sozinhas
     if (st.fase === 'lago' && t > proxOvo && ovos.length < maxNoChao()) { proxOvo = t + rnd(1.2, 2.5); poeOvo(); }
@@ -678,14 +709,14 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
     }
     const len = Math.hypot(mx, mz);
     st.naAgua = st.fase === 'lago' && naAgua(st.x, st.z);
-    const vel = st.montado ? 4.6 : (st.naAgua ? 2.1 : 2.6) * (1 + (st.pressa - 1) * .45) * (st.correndo ? (st.naAgua ? 1.4 : 1.9) : 1);
+    const vel = st.montado ? (st.montaria === 'porco' ? 5.2 : 4.6) : (st.naAgua ? 2.1 : 2.6) * (1 + (st.pressa - 1) * .45) * (st.correndo ? (st.naAgua ? 1.4 : 1.9) : 1);
     if (st.montado && st.coice > 0) { mx = 0; mz = 0; }
     st.andando = len > .01 && !(st.montado && st.coice > 0);
     if (st.andando) {
       mx /= len; mz /= len;
       let nx = st.x + mx * vel * dt, nz = st.z + mz * vel * dt;
       nx = Math.max(-LIM + .5, Math.min(LIM - .5, nx)); nz = Math.max(-LIM + .5, Math.min(LIM - .5, nz));
-      for (const c of colisores) { if (st.montado && jumento && c === jumento.colisor) continue; const [cx, cz, cr] = c; const d = Math.hypot(nx - cx, nz - cz); if (d < cr + .45) { const k = (cr + .45) / (d || 1); nx = cx + (nx - cx) * k; nz = cz + (nz - cz) * k; } }
+      for (const c of colisores) { if (st.montaria === 'jumento' && jumento && c === jumento.colisor) continue; const [cx, cz, cr] = c; const d = Math.hypot(nx - cx, nz - cz); if (d < cr + .45) { const k = (cr + .45) / (d || 1); nx = cx + (nx - cx) * k; nz = cz + (nz - cz) * k; } }
       st.x = nx; st.z = nz;
       const alvo = Math.atan2(mx, mz); let dd = alvo - st.dir; while (dd > Math.PI) dd -= 6.283; while (dd < -Math.PI) dd += 6.283; st.dir += dd * Math.min(1, dt * 10);
     }
@@ -696,16 +727,9 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
     // pega ovo
     for (let i = ovos.length - 1; i >= 0; i--) {
       const o = ovos[i];
-      if (Math.hypot(o.m.position.x - st.x, o.m.position.z - st.z) < .75 && st.y < .6) {
-        if (st.montado || st.caindo) continue;
-        if (st.fase === 'granja' && maoDir) {
-          // na granja ele se agacha, pega com a mão e põe na cesta (um ovo por vez)
-          if (st.pegando || st.evento === 'veiculo') continue;
-          ovos.splice(i, 1); st.pegando = { m: o.m, t: 0, de: o.m.position.clone() };
-          // vira para o ovo
-          st.dir = Math.atan2(o.m.position.x - st.x, o.m.position.z - st.z);
-          continue;
-        }
+      if (Math.hypot(o.m.position.x - st.x, o.m.position.z - st.z) < (st.montado ? 1.25 : 1) && st.y < .8) {
+        if (st.caindo || st.evento === 'veiculo' || (o.surge !== undefined && o.surge < .6)) continue;
+        // colheita rápida: o ovo pula direto pra cesta (com plim), sem agachar
         ovos.splice(i, 1);
         efeitos.push({ tipo: 'voa', m: o.m, t: 0, de: o.m.position.clone() });
         ganha(1);
@@ -725,8 +749,8 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
         e.t += dt * 2.2; const k = Math.min(1, e.t); e.m.scale.setScalar(1 + k * 4); e.m.material.opacity = .9 * (1 - k);
         if (k >= 1) { faseGrupo.remove(e.m); efeitos.splice(i, 1); }
       } else if (e.tipo === 'voa') {
-        e.t += dt * 3; const k = Math.min(1, e.t);
-        e.m.position.lerpVectors(e.de, cestaW, k); e.m.position.y += Math.sin(k * Math.PI) * .8; e.m.scale.setScalar(1 - k * .5);
+        e.t += dt * 4.5; const k = Math.min(1, e.t);
+        e.m.position.lerpVectors(e.de, cestaW, k); e.m.position.y += Math.sin(k * Math.PI) * .6; e.m.scale.setScalar(1 - k * .5);
         if (k >= 1) { faseGrupo.remove(e.m); efeitos.splice(i, 1); }
       } else if (e.tipo === 'jato') {
         e.t += dt * 1.8; const k = Math.min(1, e.t);
@@ -838,7 +862,14 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
     }
     for (let i = fumacas.length - 1; i >= 0; i--) { const f = fumacas[i]; f.t += dt; f.m.scale.setScalar(1 + f.t * 3); f.m.position.y += dt * .8; f.m.material.opacity = Math.max(0, .7 - f.t * .5); if (f.t > 1.4) { faseGrupo.remove(f.m); fumacas.splice(i, 1); } }
     // reposição de ovos no chão
-    while (ovos.length < 4 && st.evento !== 'veiculo') poeOvo();
+    // o chão está sempre cheio de ovo: vão brotando aos pouquinhos onde não tem
+    if (st.evento !== 'veiculo' && ovos.length < maxNoChao() * .65) { st.brota = (st.brota || 0) - dt; if (st.brota <= 0) {
+      st.brota = .05;
+      // brota na área que a câmera vê, em volta do Luga, para a tela ficar cheia de ovo
+      let x, z, ok = false;
+      for (let k = 0; k < 12 && !ok; k++) { x = Math.max(-LIM + .8, Math.min(LIM - .8, st.x + rnd(-7, 7))); z = Math.max(-LIM + .8, Math.min(LIM - .8, st.z + rnd(-10, 5))); ok = livre(x, z, .5) && Math.hypot(x - st.x, z - st.z) > 1.8 && (st.fase !== 'lago' || naAgua(x, z, 1)); }
+      if (ok) { poeOvo(x, z); const o = ovos[ovos.length - 1]; o.surge = 0; o.m.scale.setScalar(.01); }
+    } }
     atualizaCesta();
   }
   function ganha(n, doCeu) {

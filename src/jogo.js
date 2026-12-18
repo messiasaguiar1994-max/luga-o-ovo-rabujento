@@ -220,7 +220,7 @@ function atualizaLugaOvos(dt, t) {
   const yAgua = lago ? (st.andando && !deFrente ? LC.yNada : LC.yParado + (deFrente ? .1 : 0)) : 0;
   luga.yAgua = (luga.yAgua ?? yAgua) + (yAgua - (luga.yAgua ?? yAgua)) * Math.min(1, dt * 4);
   const J = fazenda.jumento;
-  const sela = st.montado && J ? .72 + Math.abs(Math.sin(t * (st.andando ? 14 : 2))) * (st.andando ? .12 : .02) + (st.coice > 0 ? Math.sin(st.coice * 30) * .15 : 0) : 0;
+  const sela = st.montado ? (st.montaria === 'porco' ? .42 : .72) + Math.abs(Math.sin(t * (st.andando ? 14 : 2))) * (st.andando ? .12 : .02) + (st.coice > 0 ? Math.sin(st.coice * 30) * .15 : 0) : 0;
   luga.obj.position.set(st.x, st.y + luga.yAgua + .02 + sela, st.z); luga.z = st.z;
   // derrubado: cai de costas e depois levanta
   luga.obj.rotation.x = st.caindo ? -st.caindo.rot * 1.45 : 0;
@@ -556,7 +556,17 @@ function somZurro() { // i-ó, i-ó
 function somOinc(baixo) { const a = bip(baixo ? 300 : 420, .18, 'sawtooth', baixo ? .03 : .08); if (a) { a.o.frequency.linearRampToValueAtTime(baixo ? 380 : 650, a.t0 + .08); a.o.frequency.linearRampToValueAtTime(baixo ? 250 : 380, a.t0 + .18); } if (!baixo) setTimeout(() => somOinc(true), 180); }
 function somBaque() { ruido(.35, .6, 160, .7, 'lowpass'); bip(70, .3, 'sine', .15); }
 function somBuzina() { bip(330, .5, 'square', .06); setTimeout(() => bip(330, .7, 'square', .06), 600); }
-function somOvo(suave) { const a = bip(suave ? 1500 : 1180, .12, 'sine', suave ? .07 : .14); if (a) a.o.frequency.exponentialRampToValueAtTime(suave ? 2000 : 1760, a.t0 + .1); }
+// plim de cada ovo catado: notas de uma escala alegre, sorteadas, bem curtinhas (ASMR)
+let ultOvo = 0, notaOvo = 0;
+const NOTAS_OVO = [0, 2, 4, 7, 9, 12, 14, 16];
+function somOvo(suave) {
+  const agora = performance.now(); if (agora - ultOvo < 35) return; ultOvo = agora;
+  notaOvo = (notaOvo + 1 + Math.floor(Math.random() * 3)) % NOTAS_OVO.length;
+  const f = 1046 * Math.pow(2, NOTAS_OVO[notaOvo] / 12);
+  const a = bip(f, .09, 'sine', suave ? .05 : .1); if (a) a.o.frequency.exponentialRampToValueAtTime(f * 1.25, a.t0 + .04);
+  bip(f * 3, .03, 'triangle', .02);
+}
+function somOvoAntigo(suave) { const a = bip(suave ? 1500 : 1180, .12, 'sine', suave ? .07 : .14); if (a) a.o.frequency.exponentialRampToValueAtTime(suave ? 2000 : 1760, a.t0 + .1); }
 function cocorico() { if (Math.random() < .5) return; const a = bip(620, .25, 'triangle', .05); if (a) { a.o.frequency.setValueAtTime(820, a.t0 + .08); a.o.frequency.setValueAtTime(560, a.t0 + .16); } }
 function somMoeda(nota) { const a = bip(nota ? 1320 : 990, .09, 'square', .12); if (a) a.o.frequency.setValueAtTime(nota ? 1760 : 1480, a.t0 + .06); }
 function somBatida() { const a = bip(180, .5, 'sawtooth', .3); if (a) a.o.frequency.exponentialRampToValueAtTime(50, a.t0 + .45); }
@@ -732,15 +742,15 @@ function iniciar(teste) {
 }
 // ---------------- painel de teste do jogo dos ovos (tecla T mostra/esconde; teclas 1 a 7 funcionam sempre)
 function simulaAgrado(qual) {
-  const ef = { rosa: { tipo: 'ajuda', qtd: 10 }, capivara: { tipo: 'ajuda', qtd: 100 }, gg: { tipo: 'atrapalha', qtd: 10 }, rosquinha: { tipo: 'atrapalha', qtd: 100 } }[qual];
+  const ef = { rosa: { tipo: 'ajuda', qtd: 30 }, capivara: { tipo: 'ajuda', qtd: 2970 }, gg: { tipo: 'atrapalha', qtd: 10 }, rosquinha: { tipo: 'atrapalha', qtd: 100 } }[qual];
   fazenda.aplicaAgrado(ef); etiquetaAgrado({ nome: 'teste' }, ef);
   if (ef.tipo === 'atrapalha') { gesto = 'gesto_bravo'; gestoAte = performance.now() / 1000 + 2.5; } else { luga.modo = 'feliz'; confete(); setTimeout(() => { if (luga.modo === 'feliz') luga.modo = 'andar'; }, 3500); }
   // a fala de agradecimento só acontece no MODO TESTE (na live de verdade ele não agradece um agrado de mentira)
   if (sock && modoTeste) sock.emit('testePresente', ef.qtd, qual);
 }
 const ACOES_TESTE = [
-  ['1', '🌹 Rosa +10', () => simulaAgrado('rosa')],
-  ['2', '🦫 Capivara +100', () => simulaAgrado('capivara')],
+  ['1', '🌹 Rosa +30', () => simulaAgrado('rosa')],
+  ['2', '🦫 Capivara +2970', () => simulaAgrado('capivara')],
   ['3', 'GG −10', () => simulaAgrado('gg')],
   ['4', '🍩 Rosquinha −100', () => simulaAgrado('rosquinha')],
   ['5', '⏭ Próxima fase', () => fazenda.completa()],
