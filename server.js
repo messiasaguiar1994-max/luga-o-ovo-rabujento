@@ -65,7 +65,7 @@ app.get('/ia-teste', async (req, res) => {
   res.type('text/html; charset=utf-8');
   const t0 = Date.now(); geminiOk = null; descansoModelo.clear(); erroModelo.clear(); if (req.query.lista !== undefined) modelosGoogle = null;
   const t = await chamaIA('Comentário de Maria: "seu Luga, me vende uma galinha?"\n(Responda DIRETAMENTE essa pergunta ou pedido.)');
-  const quem = GEMINI_API_KEY ? 'Google grátis · ' + CHAVES_GOOGLE.length + ' chave(s)' + (geminiOk ? ' · usando ' + geminiOk.split('|')[1] : '') : OPENAI_API_KEY ? 'OpenAI' : 'nenhuma chave';
+  const quem = OPENAI_API_KEY ? 'OpenAI (principal)' + (GEMINI_API_KEY ? ' + Google de reserva' : '') : GEMINI_API_KEY ? 'Google grátis · ' + CHAVES_GOOGLE.length + ' chave(s)' + (geminiOk ? ' · usando ' + geminiOk.split('|')[1] : '') : OPENAI_API_KEY ? 'OpenAI' : 'nenhuma chave';
   const det = GEMINI_API_KEY ? `<p style="font:16px Arial">Modelos tentados, na ordem:</p><ul style="font:15px Arial">${(modelosGoogle || []).flatMap(m => CHAVES_GOOGLE.map((_, ci) => { const id = ci + '|' + m; return `<li><b>${m}</b> (chave ${ci + 1}, ${usoModelo.get(id) || 0} respostas desde que ligou) ${id === geminiOk ? '✅ respondeu' : erroModelo.has(id) ? '❌ ' + String(erroModelo.get(id)).replace(/</g, '&lt;') : ''}</li>`; })).join('')}</ul>` : '';
   res.send(`<h2 style="font-family:Arial">Teste do cérebro do Luga</h2><p style="font:20px Arial">Cérebro: <b>${quem}</b></p>` + det + (t ? `<p style="font:20px Arial;color:#15803d">✅ Resposta (${Date.now() - t0} ms): ${t.replace(/</g, '&lt;')}</p>` : `<p style="font:20px Arial;color:#b91c1c">❌ A IA não respondeu. Último erro no Logs do Render (procure "Erro Gemini" ou "Erro OpenAI"). Sem IA, o Luga usa frases prontas.</p>`));
 });
@@ -206,14 +206,21 @@ async function chamaGemini(pedido, max = 200) {
   return '';
 }
 async function chamaIA(pedido, max = 120) {
+  // com chave paga da OpenAI, ela vem primeiro (firme na live); o Google grátis fica de reserva
+  if (OPENAI_API_KEY) { const t = await chamaOpenAI(pedido, max); if (t) return t; }
   if (GEMINI_API_KEY) { const t = await chamaGemini(pedido, max); if (t) return t; }
-  if (!OPENAI_API_KEY) return '';
+  return '';
+}
+let openaiPausaAte = 0;
+async function chamaOpenAI(pedido, max) {
+  if (openaiPausaAte > Date.now()) return '';
   for (const model of [...new Set([OPENAI_MODEL, 'gpt-4o-mini'])]) {
     try {
       const body = { model, messages: [{ role: 'system', content: PERSONA }, { role: 'user', content: pedido }] };
       if (/^gpt-5/.test(model)) body.max_completion_tokens = max * 3; else { body.max_tokens = max; body.temperature = .95; }
       const r = await fetch('https://api.openai.com/v1/chat/completions', { method: 'POST', headers: { Authorization: `Bearer ${OPENAI_API_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(12000) });
       if (r.status === 404 || r.status === 400) { console.log('OpenAI modelo', model, r.status); continue; }
+      if (r.status === 429) { const txt = await r.text(); if (/insufficient|quota|credit/i.test(txt)) { openaiPausaAte = Date.now() + 10 * 60e3; console.log('OpenAI sem crédito: usando o Google por 10 min'); } else console.log('OpenAI limite do minuto'); break; }
       if (!r.ok) throw new Error('OpenAI ' + r.status + ' ' + (await r.text()).slice(0, 200));
       const j = await r.json(); const t = j.choices?.[0]?.message?.content?.trim();
       if (t) return t;
@@ -885,7 +892,7 @@ io.on('connection', (s) => {
     const atual = telaVoz && io.sockets.sockets.get(telaVoz);
     if (!teste || !atual || atual.data.teste) defineVoz(s.id); else s.emit('papel', { voz: false });
     if (voz) sessao.voz = String(voz).trim();
-    s.emit('status', { texto: `Voz: ${ELEVEN_API_KEY && ELEVEN_VOICE_ID ? 'ElevenLabs' : sessao.voz && FISH_API_KEY ? 'Fish Audio' : 'Microsoft (grátis)'} · Respostas: ${GEMINI_API_KEY ? 'IA (Gemini)' : OPENAI_API_KEY ? 'IA' : 'frases prontas'}`, ok: true });
+    s.emit('status', { texto: `Voz: ${ELEVEN_API_KEY && ELEVEN_VOICE_ID ? 'ElevenLabs' : sessao.voz && FISH_API_KEY ? 'Fish Audio' : 'Microsoft (grátis)'} · Respostas: ${OPENAI_API_KEY ? 'IA (OpenAI)' : GEMINI_API_KEY ? 'IA (Google)' : 'frases prontas'}`, ok: true });
     sessao.pendentes = 0; sessao.ultimaFala = Date.now();
     if (!teste && usuario) conectar(String(usuario).replace(/^@/, '').trim());
   });
