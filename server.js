@@ -167,7 +167,7 @@ async function listaModelosGoogle() {
     const gemma = ids.filter(id => /^gemma/.test(id) && !/embed|nano|e2b|e4b|(^|-)1b/.test(id)).sort((a, b) => tam(b) - tam(a) || b.localeCompare(a));
     const flash = ids.filter(id => /flash|helium/.test(id) && !/image|tts|audio|live|embed|lite/.test(id));
     const lite = ids.filter(id => /flash-lite/.test(id) && !/image|tts|audio|live/.test(id));
-    modelosGoogle = [...new Set([process.env.GEMINI_MODEL, ...gemma.slice(0, 2), ...flash.slice(0, 2), ...lite.slice(0, 1)].filter(Boolean))];
+    modelosGoogle = [...new Set([process.env.GEMINI_MODEL, ...lite.slice(0, 1), ...gemma.slice(0, 2), ...flash.slice(0, 2)].filter(Boolean))]; // o Flash Lite responde rápido e firme; o Gemma (limite maior) fica de reserva
     console.log('Modelos do Google em uso (na ordem):', modelosGoogle.join(', '));
   } catch (e) { console.log('Não consegui listar os modelos do Google:', e.message); modelosGoogle = [...new Set([process.env.GEMINI_MODEL, 'gemma-3-27b-it', 'gemini-flash-latest'].filter(Boolean))]; setTimeout(() => { modelosGoogle = null; }, 300e3); }
   return modelosGoogle;
@@ -184,7 +184,7 @@ async function chamaGemini(pedido, max) {
         const body = gemma
           ? { contents: [{ role: 'user', parts: [{ text: `INSTRUÇÕES DO PERSONAGEM (siga sempre):\n${PERSONA}\n\n---\n${pedido}` }] }], generationConfig: cfg } // Gemma não aceita instrução de sistema separada
           : { systemInstruction: { parts: [{ text: PERSONA }] }, contents: [{ role: 'user', parts: [{ text: pedido }] }], generationConfig: cfg };
-        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(gemma ? 7000 : 6000) });
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(gemma ? 5000 : 5000) });
         if (r.status === 400 && semPensar) { erroModelo.set(model, '400 (sem pensar): ' + (await r.text()).slice(0, 160)); continue; }
         if (r.status === 503 || r.status === 500) { descansoModelo.set(model, Date.now() + 120e3); erroModelo.set(model, r.status + ' ocupado: ' + (await r.text()).slice(0, 120)); break; }
         if (r.status === 429) { descansoModelo.set(model, Date.now() + 60e3); erroModelo.set(model, '429 limite: ' + (await r.text()).slice(0, 160)); console.log('Limite do modelo', model, '— descansando 1 min'); break; }
