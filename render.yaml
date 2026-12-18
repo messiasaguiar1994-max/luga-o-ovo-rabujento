@@ -8,6 +8,8 @@ services:
     envVars:
       - key: OPENAI_API_KEY
         sync: false
+      - key: OPENAI_API_KEY_2
+        sync: false
       - key: GEMINI_API_KEY
         sync: false
       - key: ELEVEN_API_KEY

@@ -8,7 +8,13 @@ import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 import { criarPages } from './github-pages.js';
 
 const PORT = process.env.PORT || 3000;
-const OPENAI_API_KEY = process.env.OPENAI_API_KEY || '';
+const OPENAI_API_KEY = process.env.OPENAI_API_KEY || process.env.OPENAI_API_KEY_2 || '';
+// várias chaves da OpenAI: OPENAI_API_KEY e OPENAI_API_KEY_2 (ou várias separadas por vírgula). Usa a primeira com crédito.
+const CHAVES_OPENAI = [process.env.OPENAI_API_KEY, process.env.OPENAI_API_KEY_2, process.env.OPENAI_API_KEY_3].join(',').split(/[\s,;]+/).filter(Boolean);
+const pausaChaveOpenAI = new Map();
+function chaveOpenAI() { return CHAVES_OPENAI.find(k => (pausaChaveOpenAI.get(k) || 0) < Date.now()) || ''; }
+function semCreditoOpenAI(k, txt) { if (/insufficient|quota|credit|billing/i.test(txt || '')) { pausaChaveOpenAI.set(k, Date.now() + 10 * 60e3); console.log('Chave OpenAI', CHAVES_OPENAI.indexOf(k) + 1, 'sem crédito: pulando por 10 min'); return true; } return false; }
+
 const OPENAI_MODEL = process.env.OPENAI_MODEL || 'gpt-4o-mini';
 // Gemini (Google): tem plano grátis. Se GEMINI_API_KEY estiver no Render, ele vira o cérebro principal do Luga
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
@@ -65,7 +71,7 @@ app.get('/ia-teste', async (req, res) => {
   res.type('text/html; charset=utf-8');
   const t0 = Date.now(); geminiOk = null; descansoModelo.clear(); erroModelo.clear(); if (req.query.lista !== undefined) modelosGoogle = null;
   const t = await chamaIA('Comentário de Maria: "seu Luga, me vende uma galinha?"\n(Responda DIRETAMENTE essa pergunta ou pedido.)');
-  const quem = OPENAI_API_KEY ? 'OpenAI (principal)' + (GEMINI_API_KEY ? ' + Google de reserva' : '') : GEMINI_API_KEY ? 'Google grátis · ' + CHAVES_GOOGLE.length + ' chave(s)' + (geminiOk ? ' · usando ' + geminiOk.split('|')[1] : '') : OPENAI_API_KEY ? 'OpenAI' : 'nenhuma chave';
+  const quem = OPENAI_API_KEY ? `OpenAI (principal, ${CHAVES_OPENAI.length} chave(s))` + (GEMINI_API_KEY ? ' + Google de reserva' : '') : GEMINI_API_KEY ? 'Google grátis · ' + CHAVES_GOOGLE.length + ' chave(s)' + (geminiOk ? ' · usando ' + geminiOk.split('|')[1] : '') : OPENAI_API_KEY ? 'OpenAI' : 'nenhuma chave';
   const det = GEMINI_API_KEY ? `<p style="font:16px Arial">Modelos tentados, na ordem:</p><ul style="font:15px Arial">${(modelosGoogle || []).flatMap(m => CHAVES_GOOGLE.map((_, ci) => { const id = ci + '|' + m; return `<li><b>${m}</b> (chave ${ci + 1}, ${usoModelo.get(id) || 0} respostas desde que ligou) ${id === geminiOk ? '✅ respondeu' : erroModelo.has(id) ? '❌ ' + String(erroModelo.get(id)).replace(/</g, '&lt;') : ''}</li>`; })).join('')}</ul>` : '';
   res.send(`<h2 style="font-family:Arial">Teste do cérebro do Luga</h2><p style="font:20px Arial">Cérebro: <b>${quem}</b></p>` + det + (t ? `<p style="font:20px Arial;color:#15803d">✅ Resposta (${Date.now() - t0} ms): ${t.replace(/</g, '&lt;')}</p>` : `<p style="font:20px Arial;color:#b91c1c">❌ A IA não respondeu. Último erro no Logs do Render (procure "Erro Gemini" ou "Erro OpenAI"). Sem IA, o Luga usa frases prontas.</p>`));
 });
@@ -211,16 +217,22 @@ async function chamaIA(pedido, max = 120) {
   if (GEMINI_API_KEY) { const t = await chamaGemini(pedido, max); if (t) return t; }
   return '';
 }
-let openaiPausaAte = 0;
 async function chamaOpenAI(pedido, max) {
-  if (openaiPausaAte > Date.now()) return '';
+  for (let tentativa = 0; tentativa < CHAVES_OPENAI.length; tentativa++) {
+    const chave = chaveOpenAI(); if (!chave) return '';
+    const t = await chamaOpenAIcom(chave, pedido, max);
+    if (t !== null) return t; // null = essa chave está sem crédito, tenta a próxima
+  }
+  return '';
+}
+async function chamaOpenAIcom(chave, pedido, max) {
   for (const model of [...new Set([OPENAI_MODEL, 'gpt-4o-mini'])]) {
     try {
       const body = { model, messages: [{ role: 'system', content: PERSONA }, { role: 'user', content: pedido }] };
       if (/^gpt-5/.test(model)) body.max_completion_tokens = max * 3; else { body.max_tokens = max; body.temperature = .95; }
-      const r = await fetch('https://api.openai.com/v1/chat/completions', { method: 'POST', headers: { Authorization: `Bearer ${OPENAI_API_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(12000) });
+      const r = await fetch('https://api.openai.com/v1/chat/completions', { method: 'POST', headers: { Authorization: `Bearer ${chave}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(12000) });
       if (r.status === 404 || r.status === 400) { console.log('OpenAI modelo', model, r.status); continue; }
-      if (r.status === 429) { const txt = await r.text(); if (/insufficient|quota|credit/i.test(txt)) { openaiPausaAte = Date.now() + 10 * 60e3; console.log('OpenAI sem crédito: usando o Google por 10 min'); } else console.log('OpenAI limite do minuto'); break; }
+      if (r.status === 429 || r.status === 401) { const txt = await r.text(); if (r.status === 401 || semCreditoOpenAI(chave, txt)) { if (r.status === 401) pausaChaveOpenAI.set(chave, Date.now() + 60 * 60e3); return null; } console.log('OpenAI limite do minuto'); break; }
       if (!r.ok) throw new Error('OpenAI ' + r.status + ' ' + (await r.text()).slice(0, 200));
       const j = await r.json(); const t = j.choices?.[0]?.message?.content?.trim();
       if (t) return t;
