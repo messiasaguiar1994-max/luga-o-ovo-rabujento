@@ -173,7 +173,9 @@ async function listaModelosGoogle() {
   return modelosGoogle;
 }
 async function chamaGemini(pedido, max) {
-  for (const model of await listaModelosGoogle()) {
+  // o último que respondeu vai primeiro (mais rápido na live); os outros ficam de reserva
+  const lista = await listaModelosGoogle();
+  for (const model of geminiOk && lista.includes(geminiOk) ? [geminiOk, ...lista.filter(m => m !== geminiOk)] : lista) {
     if ((descansoModelo.get(model) || 0) > Date.now()) continue;
     const gemma = /^gemma/.test(model);
     for (const semPensar of gemma ? [false] : [true, false]) {
@@ -182,16 +184,17 @@ async function chamaGemini(pedido, max) {
         const body = gemma
           ? { contents: [{ role: 'user', parts: [{ text: `INSTRUÇÕES DO PERSONAGEM (siga sempre):\n${PERSONA}\n\n---\n${pedido}` }] }], generationConfig: cfg } // Gemma não aceita instrução de sistema separada
           : { systemInstruction: { parts: [{ text: PERSONA }] }, contents: [{ role: 'user', parts: [{ text: pedido }] }], generationConfig: cfg };
-        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(12000) });
+        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(gemma ? 7000 : 6000) });
         if (r.status === 400 && semPensar) { erroModelo.set(model, '400 (sem pensar): ' + (await r.text()).slice(0, 160)); continue; }
+        if (r.status === 503 || r.status === 500) { descansoModelo.set(model, Date.now() + 120e3); erroModelo.set(model, r.status + ' ocupado: ' + (await r.text()).slice(0, 120)); break; }
         if (r.status === 429) { descansoModelo.set(model, Date.now() + 60e3); erroModelo.set(model, '429 limite: ' + (await r.text()).slice(0, 160)); console.log('Limite do modelo', model, '— descansando 1 min'); break; }
-        if (r.status === 404 || r.status === 400 || r.status === 403) { const txt = (await r.text()).slice(0, 200); descansoModelo.set(model, Date.now() + 10 * 60e3); erroModelo.set(model, r.status + ': ' + txt); console.log('Modelo', model, r.status, txt); break; }
+        if (r.status === 404 || r.status === 400 || r.status === 403) { const txt = (await r.text()).slice(0, 200); descansoModelo.set(model, Date.now() + (r.status === 404 ? 24 * 3600e3 : 10 * 60e3)); erroModelo.set(model, r.status + ': ' + txt); console.log('Modelo', model, r.status, txt); break; }
         if (!r.ok) throw new Error(r.status + ' ' + (await r.text()).slice(0, 200));
         const j = await r.json(); const t = (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text).join('').trim();
         if (t) { erroModelo.delete(model); if (geminiOk !== model) { geminiOk = model; console.log('IA do Google usando', model); } return t; }
         erroModelo.set(model, 'resposta vazia: ' + JSON.stringify(j).slice(0, 160));
         break;
-      } catch (e) { erroModelo.set(model, 'falhou: ' + e.message); console.log('Erro Google', model, e.message); break; }
+      } catch (e) { descansoModelo.set(model, Date.now() + 120e3); erroModelo.set(model, 'falhou: ' + e.message); console.log('Erro Google', model, e.message); break; }
     }
   }
   return '';
