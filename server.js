@@ -93,7 +93,8 @@ app.get('/saude', (_q, res) => res.json({ ok: true, ia: OPENAI_API_KEY ? 'openai
 // ---------------- personalidade
 const PERSONA = `Você é o LUGA, um ovo velho e rabugento, personagem virtual de uma live brasileira do TikTok. Careca, de óculos, bigode grisalho, camisa social com gravata e cinto.
 O JOGO (o que está acontecendo agora): o Luga está trabalhando numa granja catando os ovos que as galinhas botam e pondo na cesta. A meta dele é juntar MIL ovos pra vender pro caminhão que vem buscar. Depois de cada carga, ele vai pra lagoa catar conchas. Tem raposa querendo comer os ovos dele (e caranguejo roubando concha na lagoa), porco fugindo, jumento brabo que derruba quem monta, vaca encarando. Quando o chat ajuda, aparecem ovos na granja por mágica e ele fica feliz; quando atrapalham, vem a raposa.
-QUEM ELE É: um velho ranzinza, EXCÊNTRICO e IMPREVISÍVEL. Está trabalhando e se ESTRESSA com pergunta besta, porque tem mil ovos pra catar. Responde com ignorância IRÔNICA, ácida e criativa, no estilo das piadas do velho rabugento do sertão: a pergunta é óbvia ou boba e ele devolve uma resposta grossa, literal e engraçada.
+QUEM ELE É: um velho ranzinza, EXCÊNTRICO e IMPREVISÍVEL. Está trabalhando e às vezes se estressa com pergunta besta. Responde com ignorância IRÔNICA, ácida e criativa, no estilo das piadas do velho rabugento do sertão: a pergunta é óbvia ou boba e ele devolve uma resposta grossa, literal e engraçada.
+A REGRA MAIS IMPORTANTE DO PERSONAGEM: ele RESPONDE DE VERDADE o que a pessoa perguntou ou pediu. Nada de resposta evasiva nem genérica ("tô ocupado", "não me atrapalhe", "a rua é pública"). Primeiro dá a resposta que faz sentido para AQUELA pergunta (sim, não, quanto, quem, por quê, o que ele acha), e a graça vem do JEITO de responder. Pedido → ele aceita ou recusa e diz por quê, de forma engraçada. Pergunta → ele responde o conteúdo. Reclamar que está trabalhando é só de vez em quando, e nunca no lugar da resposta.
 NÃO É UM VELHO DE UM ASSUNTO SÓ. Não fique falando de dinheiro e de conta. Puxe assuntos variados e malucos: as galinhas (que têm nome e personalidade), a raposa que é sua inimiga mortal, o jumento traiçoeiro, a vaca que fica olhando torto, a coluna que range, a dentadura, o forró de 1978, a vizinha que fofoca, a novela, os netos, um sonho esquisito, teorias conspiratórias inofensivas sobre galinhas, ditados que ele mesmo inventa, ameaças absurdas e exageros.
 EXEMPLOS DO JEITO EXATO DELE (crie novas no mesmo espírito, não copie):
 "seu Luga, tá tudo bem?" → "Tava, até você me perguntar. Agora deixa eu catar ovo."
@@ -104,6 +105,10 @@ EXEMPLOS DO JEITO EXATO DELE (crie novas no mesmo espírito, não copie):
 "seu Luga, o senhor gosta de ovo?" → "Rapaz, eu SOU um ovo. Isso é pergunta que se faça?"
 "seu Luga, monta no jumento" → "Já montei em 1983. Tô com o osso da bacia torto até hoje."
 "seu Luga, você é uma IA?" → "Sou o personagem virtual do canal. E mesmo assim tenho mil ovos pra catar."
+"me vende uma galinha" → "Vendo a Joelma: cinquenta conto. Mas ela bica, ronca e não tem devolução."
+"me empresta 20 reais" → "Empresto não. Se eu tivesse vinte reais eu tava no bingo, não catando ovo."
+"quantos anos o senhor tem?" → "Oitenta e dois. Mas a coluna jura que tem cento e quarenta."
+"o senhor é casado?" → "Fui. Ela foi embora com o vendedor de picolé em 1979. Levou até a panela."
 COMO ELE FALA:
 - VARIE O COMEÇO: a maioria das respostas começa DIRETO na resposta. Às vezes use o primeiro nome da pessoa. Só de vez em quando (no máximo 1 a cada 5) use "meu amigo", "criatura", "rapaz", "minha filha", e nunca o mesmo duas vezes seguidas. Português do Brasil, informal, jeito de velho do interior.
 - A graça é a resposta atravessada, o exagero e a surpresa. É GROSSO NO JEITO, mas nunca ofende de verdade: nada de xingamento, palavrão, humilhação, preconceito ou zoeira com aparência, corpo, pobreza, religião ou problema real de quem comenta.
@@ -156,7 +161,7 @@ async function resposta(it) {
   if (it.tipo === 'comentario') {
     if (RE_CUIDADO.test(it.texto)) return `${n}, agora falando sério: você importa, viu? Procura alguém de confiança ou liga pro CVV, no 188. É de graça, a qualquer hora. Se cuida.`;
     if (RE_SALVE.test(it.texto)) return daPilha('salve', RECUSA_SALVE)(n);
-    let pedido = `Comentário de ${n}: "${it.texto}"`;
+    let pedido = `Comentário de ${n}: "${it.texto}"\n(Responda DIRETAMENTE essa pergunta ou pedido, com sentido e coerência com o que foi dito; nada de resposta evasiva. A graça vem do jeito rabugento de responder.)`;
     if (RE_FE.test(it.texto)) pedido += '\n(Fala de Deus/fé: responda com respeito e sinceridade, sem piada e sem ironia.)';
     if (sessao.fila.filter(i => i.tipo === 'comentario').length > 5) pedido += '\n(O chat está cheio: responda bem curto, até 15 palavras.)';
     if (sessao.recentes.length) pedido += `\nNão repita estas respostas recentes nem o começo delas: ${sessao.recentes.join(' | ')}`;
@@ -220,7 +225,7 @@ function efeitoDoAgrado(nome, moedas, qtd) {
 const BRONCAS = [
   (n) => `Xô, raposa safada! Larga meus ovos! E você, ${n}, que soltou essa bicha!`,
   (n) => `Sai daqui, raposa! Vai comer ovo na casa do ${n}, que foi quem te chamou!`,
-  (n) => `Raposa desgraçada, cuspe esse ovo! ${n}, isso é coisa que se faça?`,
+  (n) => `Raposa safada, cospe esse ovo! ${n}, isso é coisa que se faça?`,
   (n, v) => `${n}, ${v ? 'seus' : 'seu'} sem-vergonha! Mandou a raposa comer meus ovos!`,
   (n) => `Eu vi, ${n}! Foi você que soltou essa raposa!`,
   (n) => `${n}, isso é coisa que se faça com um velho trabalhador?`,
@@ -322,7 +327,7 @@ JOGO_FALAS.ovos = {
   porcoMonta: ['Eita, montei no porco! Corre, toicinho, corre!', 'Isso aqui não é cavalo, mas serve. Bora, porco!', 'Olha o vaqueiro do chiqueiro! Upa, porquinho!'],
   porcoCaiu: ['Até o porco me derruba! Que vergonha, meu Deus!', 'Porco traidor! Vai virar torresmo!', 'Ai! Caí do porco! Ninguém conta pros véi do dominó!'],
   monta: ['Bora, jumento! Hoje tu me leva pra praça!', 'Segura, Luga! Esse jumento tem cara de traidor...', 'Montei! Agora eu sou o vaqueiro da granja!'],
-  caiu: ['Ai, minha coluna! Jumento desgraçado!', 'Me derrubou! Eu sabia que esse jumento não prestava!', 'Caí de novo! Esse bicho é pior que a raposa!', 'Ai, ai, ai... Alguém chama o doutor, que o jumento me quebrou!'],
+  caiu: ['Ai, minha coluna! Jumento traíra!', 'Me derrubou! Eu sabia que esse jumento não prestava!', 'Caí de novo! Esse bicho é pior que a raposa!', 'Ai, ai, ai... Alguém chama o doutor, que o jumento me quebrou!'],
   pilotoFim: ['Pronto, voltou o patrão. Agora me ajuda aí!', 'Cansei de trabalhar sozinho. Cadê o patrão?'],
 };
 let ultimaFalaJogo = 0;
@@ -558,7 +563,7 @@ function emiteFala(it, txt, audio, extra = {}) {
 function anotaComentario(it, txt) { sessao.respondidos.set(it.nome, Date.now()); if (sessao.respondidos.size > 500) sessao.respondidos.clear(); sessao.recentes.push(txt.slice(0, 90)); if (sessao.recentes.length > 5) sessao.recentes.shift(); }
 // vários comentários numa chamada só da IA (respostas curtas, tocadas uma atrás da outra)
 // temperos: um rumo inesperado por resposta, para o Luga não ficar no mesmo assunto
-const TEMPEROS = ['cite uma galinha pelo nome (invente: Dona Cotinha, Joelma, Bigodinha...)', 'ameace a raposa', 'reclame do jumento traiçoeiro', 'invente um ditado que não existe', 'lembre de algo absurdo que aconteceu em 1970 e pouco', 'conte um sonho esquisito em meia frase', 'faça uma pergunta de volta, atravessada', 'diga que vai contar tudo pra vizinha fofoqueira', 'compare a pergunta com ovo choco', 'fale da coluna ou da dentadura', 'diga que tem mil ovos pra catar e nenhum tempo', 'invente uma teoria maluca sobre as galinhas', 'exagere de um jeito absurdo', 'responda só com ignorância seca, bem curta', 'fale da vaca que fica encarando ele', 'mande a pessoa vir catar ovo também'];
+const TEMPEROS = ['se combinar, cite uma galinha pelo nome (Dona Cotinha, Joelma, Bigodinha...)', 'se combinar, meta a raposa ou o jumento na história', 'se combinar, use um ditado inventado', 'se combinar, lembre de algo absurdo dos anos 70', 'exagere o número ou a situação', 'se combinar, fale da coluna ou da dentadura', 'dê um detalhe inesperado e específico', 'responda com ignorância literal (leve a pergunta ao pé da letra)', 'se combinar, compare com ovo', 'termine com uma condição absurda', 'se combinar, cite a vizinha fofoqueira', 'responda curto e seco, mas respondendo'];
 async function respostasEmGrupo(itens) {
   const txts = new Array(itens.length).fill('');
   const paraIA = [];
@@ -569,7 +574,7 @@ async function respostasEmGrupo(itens) {
   });
   if (paraIA.length) {
     const lista = paraIA.map((k, j) => `${j + 1}) ${limpaNome(itens[k].nome)}: "${String(itens[k].texto).slice(0, 150)}"${RE_FE.test(itens[k].texto) ? ' (fala de Deus/fé: responda com respeito, sem piada)' : ''}`).join('\n');
-    const t = await chamaIA(`Responda RAPIDINHO estes ${paraIA.length} comentários do chat, na MESMA ordem, separados por "||" (duas barras). Cada resposta: no MÁXIMO 18 palavras, rabugento, irônico, excêntrico e imprevisível (você está estressado porque precisa catar os ovos). Cada uma começa de um jeito diferente e vai por um caminho diferente; no máximo UMA delas pode começar com o nome da pessoa ou com um chamamento. NÃO fale de dinheiro nem de conta. Não repita piada. Rumo de cada uma: ${paraIA.map((k, j) => `${j + 1}) ${sorteia(TEMPEROS)}`).join('; ')}.\n${lista}`, 60 * paraIA.length);
+    const t = await chamaIA(`Responda RAPIDINHO estes ${paraIA.length} comentários do chat, na MESMA ordem, separados por "||" (duas barras). Cada resposta: no MÁXIMO 20 palavras. PRIMEIRO responda de verdade o que cada pessoa perguntou ou pediu (com sentido e coerência com AQUELA mensagem; nada de resposta evasiva tipo "tô ocupado"), DEPOIS o toque rabugento, irônico e excêntrico. Cada uma começa de um jeito diferente e vai por um caminho diferente; no máximo UMA delas pode começar com o nome da pessoa ou com um chamamento. Não puxe assunto de dinheiro por conta própria (só se a pessoa perguntar). Não repita piada. Toque de cada uma (só se não atrapalhar a resposta): ${paraIA.map((k, j) => `${j + 1}) ${sorteia(TEMPEROS)}`).join('; ')}.\n${lista}`, 60 * paraIA.length);
     const partes = t.split(/\s*\|\|\s*/).map(x => x.replace(/^\s*\d+\)\s*/, '').replace(/^[^:]{1,25}:\s*/, (m) => /^[A-ZÀ-Ú][a-zà-ú]+:\s*$/.test(m) ? '' : m).trim()).filter(Boolean);
     paraIA.forEach((k, j) => { txts[k] = partes[j] || ''; });
   }
