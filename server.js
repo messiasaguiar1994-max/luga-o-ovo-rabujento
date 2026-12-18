@@ -65,8 +65,8 @@ app.get('/ia-teste', async (req, res) => {
   res.type('text/html; charset=utf-8');
   const t0 = Date.now(); geminiOk = null; descansoModelo.clear(); erroModelo.clear(); if (req.query.lista !== undefined) modelosGoogle = null;
   const t = await chamaIA('Comentário de Maria: "seu Luga, me vende uma galinha?"\n(Responda DIRETAMENTE essa pergunta ou pedido.)');
-  const quem = GEMINI_API_KEY ? 'Gemini (grátis)' + (geminiOk ? ' · modelo ' + geminiOk : '') : OPENAI_API_KEY ? 'OpenAI' : 'nenhuma chave';
-  const det = GEMINI_API_KEY ? `<p style="font:16px Arial">Modelos tentados, na ordem:</p><ul style="font:15px Arial">${(modelosGoogle || []).map(m => `<li><b>${m}</b> ${m === geminiOk ? '✅ respondeu' : erroModelo.has(m) ? '❌ ' + String(erroModelo.get(m)).replace(/</g, '&lt;') : '(não precisou tentar)'}</li>`).join('')}</ul>` : '';
+  const quem = GEMINI_API_KEY ? 'Google grátis · ' + CHAVES_GOOGLE.length + ' chave(s)' + (geminiOk ? ' · usando ' + geminiOk.split('|')[1] : '') : OPENAI_API_KEY ? 'OpenAI' : 'nenhuma chave';
+  const det = GEMINI_API_KEY ? `<p style="font:16px Arial">Modelos tentados, na ordem:</p><ul style="font:15px Arial">${(modelosGoogle || []).flatMap(m => CHAVES_GOOGLE.map((_, ci) => { const id = ci + '|' + m; return `<li><b>${m}</b> (chave ${ci + 1}, ${usoModelo.get(id) || 0} respostas desde que ligou) ${id === geminiOk ? '✅ respondeu' : erroModelo.has(id) ? '❌ ' + String(erroModelo.get(id)).replace(/</g, '&lt;') : ''}</li>`; })).join('')}</ul>` : '';
   res.send(`<h2 style="font-family:Arial">Teste do cérebro do Luga</h2><p style="font:20px Arial">Cérebro: <b>${quem}</b></p>` + det + (t ? `<p style="font:20px Arial;color:#15803d">✅ Resposta (${Date.now() - t0} ms): ${t.replace(/</g, '&lt;')}</p>` : `<p style="font:20px Arial;color:#b91c1c">❌ A IA não respondeu. Último erro no Logs do Render (procure "Erro Gemini" ou "Erro OpenAI"). Sem IA, o Luga usa frases prontas.</p>`));
 });
 app.get('/voz-teste', async (req, res) => {
@@ -154,49 +154,55 @@ function daPilha(chave, lista) {
   return lista[pilhas[chave].pop()];
 }
 
-// Google (mesma chave): descobre os modelos liberados na conta e prefere o Gemma (limite grátis bem maior);
-// se um modelo estourar o limite, descansa ele um tempo e usa o próximo
-let modelosGoogle = null; const descansoModelo = new Map(), erroModelo = new Map();
+// Google (Gemini/Gemma): aceita VÁRIAS chaves separadas por vírgula (cada chave de um projeto diferente tem o seu próprio limite grátis).
+// Descobre os modelos liberados e usa na ordem: Gemma 26B (rápido, limite grande) → Flash Lite → Gemma 31B → Flash.
+// Modelo/chave que estoura o limite ou fica ocupado descansa um tempo; os outros seguem respondendo.
+const CHAVES_GOOGLE = String(GEMINI_API_KEY || '').split(/[\s,;]+/).filter(Boolean);
+let modelosGoogle = null; const descansoModelo = new Map(), erroModelo = new Map(), usoModelo = new Map();
 async function listaModelosGoogle() {
   if (modelosGoogle) return modelosGoogle;
   try {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${GEMINI_API_KEY}`, { signal: AbortSignal.timeout(10000) });
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${CHAVES_GOOGLE[0]}`, { signal: AbortSignal.timeout(10000) });
     const j = await r.json();
     const ids = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent')).map(m => m.name.replace(/^models\//, ''));
     const tam = (id) => +((id.match(/(\d+)b/) || [0, 0])[1]);
-    const gemma = ids.filter(id => /^gemma/.test(id) && !/embed|nano|e2b|e4b|(^|-)1b/.test(id)).sort((a, b) => tam(b) - tam(a) || b.localeCompare(a));
+    const gemma = ids.filter(id => /^gemma/.test(id) && !/embed|nano|e2b|e4b|(^|-)1b/.test(id)).sort((a, b) => tam(a) - tam(b) || b.localeCompare(a)); // o menor (MoE) primeiro: mais rápido
     const flash = ids.filter(id => /flash|helium/.test(id) && !/image|tts|audio|live|embed|lite/.test(id));
     const lite = ids.filter(id => /flash-lite/.test(id) && !/image|tts|audio|live/.test(id));
-    modelosGoogle = [...new Set([process.env.GEMINI_MODEL, ...lite.slice(0, 1), ...gemma.slice(0, 2), ...flash.slice(0, 2)].filter(Boolean))]; // o Flash Lite responde rápido e firme; o Gemma (limite maior) fica de reserva
-    console.log('Modelos do Google em uso (na ordem):', modelosGoogle.join(', '));
-  } catch (e) { console.log('Não consegui listar os modelos do Google:', e.message); modelosGoogle = [...new Set([process.env.GEMINI_MODEL, 'gemma-3-27b-it', 'gemini-flash-latest'].filter(Boolean))]; setTimeout(() => { modelosGoogle = null; }, 300e3); }
+    modelosGoogle = [...new Set([process.env.GEMINI_MODEL, gemma[0], ...lite.slice(0, 1), ...gemma.slice(1, 2), ...flash.slice(0, 2)].filter(Boolean))];
+    console.log('Modelos do Google em uso (na ordem):', modelosGoogle.join(', '), '| chaves:', CHAVES_GOOGLE.length);
+  } catch (e) { console.log('Não consegui listar os modelos do Google:', e.message); modelosGoogle = [...new Set([process.env.GEMINI_MODEL, 'gemini-flash-lite-latest', 'gemini-flash-latest'].filter(Boolean))]; setTimeout(() => { modelosGoogle = null; }, 300e3); }
   return modelosGoogle;
 }
-async function chamaGemini(pedido, max) {
-  // o último que respondeu vai primeiro (mais rápido na live); os outros ficam de reserva
+async function chamaGemini(pedido, max = 200) {
   const lista = await listaModelosGoogle();
-  for (const model of geminiOk && lista.includes(geminiOk) ? [geminiOk, ...lista.filter(m => m !== geminiOk)] : lista) {
-    if ((descansoModelo.get(model) || 0) > Date.now()) continue;
+  for (const model of lista) {
     const gemma = /^gemma/.test(model);
-    for (const semPensar of gemma ? [false] : [true, false]) {
-      try {
-        const cfg = { maxOutputTokens: semPensar || gemma ? max * 2 : max * 2 + 1200, temperature: .95 }; if (semPensar) cfg.thinkingConfig = { thinkingBudget: 0 };
-        const body = gemma
-          ? { contents: [{ role: 'user', parts: [{ text: `INSTRUÇÕES DO PERSONAGEM (siga sempre):\n${PERSONA}\n\n---\n${pedido}` }] }], generationConfig: cfg } // Gemma não aceita instrução de sistema separada
-          : { systemInstruction: { parts: [{ text: PERSONA }] }, contents: [{ role: 'user', parts: [{ text: pedido }] }], generationConfig: cfg };
-        const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(gemma ? 5000 : 5000) });
-        if (r.status === 400 && semPensar) { erroModelo.set(model, '400 (sem pensar): ' + (await r.text()).slice(0, 160)); continue; }
-        if (r.status === 503 || r.status === 500) { descansoModelo.set(model, Date.now() + 120e3); erroModelo.set(model, r.status + ' ocupado: ' + (await r.text()).slice(0, 120)); break; }
-        if (r.status === 429) { descansoModelo.set(model, Date.now() + 60e3); erroModelo.set(model, '429 limite: ' + (await r.text()).slice(0, 160)); console.log('Limite do modelo', model, '— descansando 1 min'); break; }
-        if (r.status === 404 || r.status === 400 || r.status === 403) { const txt = (await r.text()).slice(0, 200); descansoModelo.set(model, Date.now() + (r.status === 404 ? 24 * 3600e3 : 10 * 60e3)); erroModelo.set(model, r.status + ': ' + txt); console.log('Modelo', model, r.status, txt); break; }
-        if (!r.ok) throw new Error(r.status + ' ' + (await r.text()).slice(0, 200));
-        const j = await r.json(); const t = (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text).join('').trim();
-        if (t) { erroModelo.delete(model); if (geminiOk !== model) { geminiOk = model; console.log('IA do Google usando', model); } return t; }
-        erroModelo.set(model, 'resposta vazia: ' + JSON.stringify(j).slice(0, 160));
-        break;
-      } catch (e) { descansoModelo.set(model, Date.now() + 120e3); erroModelo.set(model, 'falhou: ' + e.message); console.log('Erro Google', model, e.message); break; }
+    for (let ci = 0; ci < CHAVES_GOOGLE.length; ci++) {
+      const chave = CHAVES_GOOGLE[ci], id = ci + '|' + model;
+      if ((descansoModelo.get(id) || 0) > Date.now()) continue;
+      let pulaModelo = false;
+      for (const semPensar of gemma ? [false] : [true, false]) {
+        try {
+          const cfg = { maxOutputTokens: semPensar || gemma ? max * 2 : max * 2 + 1200, temperature: .95 }; if (semPensar) cfg.thinkingConfig = { thinkingBudget: 0 };
+          const body = gemma
+            ? { contents: [{ role: 'user', parts: [{ text: `INSTRUÇÕES DO PERSONAGEM (siga sempre):\n${PERSONA}\n\n---\n${pedido}` }] }], generationConfig: cfg } // Gemma não aceita instrução de sistema separada
+            : { systemInstruction: { parts: [{ text: PERSONA }] }, contents: [{ role: 'user', parts: [{ text: pedido }] }], generationConfig: cfg };
+          const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${chave}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(6000) });
+          if (r.status === 400 && semPensar) continue;
+          if (r.status === 503 || r.status === 500) { descansoModelo.set(id, Date.now() + 90e3); erroModelo.set(id, r.status + ' ocupado'); pulaModelo = true; break; } // ocupado: vale para todas as chaves
+          if (r.status === 429) { const txt = await r.text(); const dia = /per ?day|PerDay|daily/i.test(txt); descansoModelo.set(id, Date.now() + (dia ? 3 * 3600e3 : 60e3)); erroModelo.set(id, '429 ' + (dia ? 'acabou o limite do dia' : 'limite do minuto')); console.log('Limite', dia ? 'do DIA' : 'do minuto', 'no modelo', model, 'chave', ci + 1); break; }
+          if (r.status === 404 || r.status === 400 || r.status === 403) { const txt = (await r.text()).slice(0, 200); descansoModelo.set(id, Date.now() + (r.status === 404 ? 24 * 3600e3 : 10 * 60e3)); erroModelo.set(id, r.status + ': ' + txt); console.log('Modelo', model, r.status, txt); break; }
+          if (!r.ok) throw new Error(r.status + ' ' + (await r.text()).slice(0, 200));
+          const j = await r.json(); const t = (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text).join('').trim();
+          if (t) { erroModelo.delete(id); usoModelo.set(id, (usoModelo.get(id) || 0) + 1); if (geminiOk !== id) { geminiOk = id; console.log('IA do Google usando', model, 'chave', ci + 1); } return t; }
+          erroModelo.set(id, 'resposta vazia'); break;
+        } catch (e) { descansoModelo.set(id, Date.now() + 90e3); erroModelo.set(id, 'falhou: ' + e.message); console.log('Erro Google', model, e.message); pulaModelo = true; break; }
+      }
+      if (pulaModelo) break;
     }
   }
+  console.log('IA do Google sem resposta agora: usando frase pronta');
   return '';
 }
 async function chamaIA(pedido, max = 120) {
