@@ -452,34 +452,46 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
   function atualizaPorcos(dt, t) {
     for (const p of porcos) {
       const u = p.userData; u.fase += dt;
+      if (!u.v) { u.v = new THREE.Vector2(); u.medo = 0; u.lado = Math.random() < .5 ? -1 : 1; }
       const dx = p.position.x - st.x, dz = p.position.z - st.z, d = Math.hypot(dx, dz);
-      let vx = 0, vz = 0, vel = 0;
-      if (u.pego > 0) { u.pego -= dt; u.corpo.rotation.z = Math.sin(u.pego * 20) * .5; u.corpo.position.y = Math.abs(Math.sin(u.pego * 8)) * .4; if (u.pego <= 0) { u.corpo.rotation.z = 0; u.corpo.position.y = 0; u.alvo.set(rnd(-12, 12), 0, rnd(-12, 12)); u.fugaAte = t + 3; } continue; }
-      if (d < 4.2 && !st.montado || t < (u.fugaAte || 0)) { // foge
-        const k = 1 / (d || 1); vx = dx * k; vz = dz * k; vel = 3.4;
-        if (Math.abs(p.position.x) > LIM - 2) vx -= Math.sign(p.position.x) * 1.2; if (Math.abs(p.position.z) > LIM - 2) vz -= Math.sign(p.position.z) * 1.2;
-        if (Math.random() < dt * 2) { vx += rnd(-.8, .8); vz += rnd(-.8, .8); }
-      } else { // passeia
+      if (u.pego > 0) {
+        u.pego -= dt; u.corpo.rotation.z = Math.sin(u.pego * 20) * .5; u.corpo.position.y = Math.abs(Math.sin(u.pego * 8)) * .4; u.v.set(0, 0);
+        if (u.pego <= 0) { u.corpo.rotation.z = 0; u.corpo.position.y = 0; u.medo = 2.5; u.livreAte = t + 2.5; }
+        continue;
+      }
+      // fica com medo quando o Luga chega perto andando (ou encosta); o medo passa devagar
+      if (!st.montado && !st.caindo && (d < 3.6 && st.andando || d < 1.6)) u.medo = 1.6; else u.medo = Math.max(0, u.medo - dt);
+      let qx = 0, qz = 0, rapido = 0;
+      if (u.medo > 0) {
+        qx = dx / (d || 1); qz = dz / (d || 1); rapido = 3.4;
+        // encostado na cerca: escorrega pelo lado da cerca em vez de ficar empurrando
+        const borda = LIM - 1.6;
+        if (Math.abs(p.position.x) > borda && Math.sign(qx) === Math.sign(p.position.x)) { qx = 0; qz = (Math.abs(qz) > .2 ? Math.sign(qz) : u.lado); }
+        if (Math.abs(p.position.z) > borda && Math.sign(qz) === Math.sign(p.position.z)) { qz = 0; qx = (Math.abs(qx) > .2 ? Math.sign(qx) : u.lado); }
+      } else {
         const ax = u.alvo.x - p.position.x, az = u.alvo.z - p.position.z, da = Math.hypot(ax, az);
-        if (da < .3 || Math.random() < dt * .1) u.alvo.set(Math.max(-LIM + 2, Math.min(LIM - 2, p.position.x + rnd(-5, 5))), 0, Math.max(-LIM + 2, Math.min(LIM - 2, p.position.z + rnd(-5, 5))));
-        else { vx = ax / da; vz = az / da; vel = .8; }
+        if (da < .4 || Math.random() < dt * .08) u.alvo.set(Math.max(-LIM + 2.5, Math.min(LIM - 2.5, p.position.x + rnd(-5, 5))), 0, Math.max(-LIM + 2.5, Math.min(LIM - 2.5, p.position.z + rnd(-5, 5))));
+        else if (u.pausa > 0) u.pausa -= dt;
+        else { qx = ax / da; qz = az / da; rapido = .8; if (Math.random() < dt * .15) u.pausa = rnd(1, 3); }
       }
-      if (vel) {
-        const l = Math.hypot(vx, vz) || 1; vx /= l; vz /= l;
-        let nx = p.position.x + vx * vel * dt, nz = p.position.z + vz * vel * dt;
+      // velocidade suavizada (nada de virar de um lado pro outro a cada quadro)
+      u.v.x += (qx * rapido - u.v.x) * Math.min(1, dt * 5); u.v.y += (qz * rapido - u.v.y) * Math.min(1, dt * 5);
+      const vel = u.v.length();
+      if (vel > .05) {
+        let nx = p.position.x + u.v.x * dt, nz = p.position.z + u.v.y * dt;
         nx = Math.max(-LIM + .8, Math.min(LIM - .8, nx)); nz = Math.max(-LIM + .8, Math.min(LIM - .8, nz));
-        for (const [cx, cz, cr] of colisores) { const dd = Math.hypot(nx - cx, nz - cz); if (dd < cr + .5) { const k = (cr + .5) / (dd || 1); nx = cx + (nx - cx) * k; nz = cz + (nz - cz) * k; } }
+        for (const c of colisores) { const [cx, cz, cr] = c; const dd = Math.hypot(nx - cx, nz - cz); if (dd < cr + .5) { const k = (cr + .5) / (dd || 1); nx = cx + (nx - cx) * k; nz = cz + (nz - cz) * k; } }
         p.position.x = nx; p.position.z = nz;
-        const alvo = Math.atan2(vx, vz); let dd = alvo - p.rotation.y; while (dd > Math.PI) dd -= 6.283; while (dd < -Math.PI) dd += 6.283; p.rotation.y += dd * Math.min(1, dt * 8);
+        if (vel > .3) { const alvo = Math.atan2(u.v.x, u.v.y); let dd = alvo - p.rotation.y; while (dd > Math.PI) dd -= 6.283; while (dd < -Math.PI) dd += 6.283; p.rotation.y += dd * Math.min(1, dt * 6); }
       }
-      const ritmo = vel > 1 ? 18 : 7;
-      for (const pe of u.pernas) pe.piv.rotation.x = vel ? Math.sin(u.fase * ritmo + pe.f) * (vel > 1 ? .7 : .35) : 0;
-      u.corpo.position.y = vel > 1 ? Math.abs(Math.sin(u.fase * ritmo)) * .06 : 0;
+      const ritmo = vel > 1.5 ? 16 : 7;
+      for (const pe of u.pernas) pe.piv.rotation.x = vel > .1 ? Math.sin(u.fase * ritmo + pe.f) * Math.min(.7, vel * .25) : pe.piv.rotation.x * .8;
+      u.corpo.position.y = vel > 1.5 ? Math.abs(Math.sin(u.fase * ritmo)) * .05 : 0;
       // pegou!
-      if (d < .85 && !st.montado && !st.caindo && st.y < .5) {
+      if (d < .85 && t > (u.livreAte || 0) && !st.montado && !st.caindo && st.y < .5) {
         u.pego = 1.6; aoEvento({ tipo: 'oinc' });
         if (t - ultimoPorco > 12) { ultimoPorco = t; aoEvento({ tipo: 'porco' }); }
-      } else if (vel > 1 && Math.random() < dt * .25) aoEvento({ tipo: 'oinc', baixo: true });
+      } else if (vel > 2 && Math.random() < dt * .25) aoEvento({ tipo: 'oinc', baixo: true });
     }
   }
   function ligaPiloto() { st.piloto = true; st.pilotoAte = performance.now() + 10 * 60e3; aoEvento({ tipo: 'piloto', ligado: true }); }
