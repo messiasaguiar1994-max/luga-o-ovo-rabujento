@@ -10,6 +10,13 @@ import { criarPages } from './github-pages.js';
 const PORT = process.env.PORT || 3000;
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY || '';
 const OPENAI_MODEL = process.env.OPENAI_MODEL || 'gpt-4o-mini';
+// Gemini (Google): tem plano grátis. Se GEMINI_API_KEY estiver no Render, ele vira o cérebro principal do Luga
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
+const GEMINI_MODELOS = [...new Set([process.env.GEMINI_MODEL, 'gemini-flash-latest', 'gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3-flash', 'gemini-2.5-flash'].filter(Boolean))];
+let geminiOk = null; // modelo que funcionou
+// nunca deixa o servidor cair por um erro solto (ele só anota no log)
+process.on('unhandledRejection', (e) => console.log('Erro solto (ignorado):', e && e.message || e));
+process.on('uncaughtException', (e) => console.log('Erro grave (ignorado):', e && e.stack || e));
 const FISH_API_KEY = process.env.FISH_API_KEY || '';
 const FISH_MODEL = process.env.FISH_MODEL || 's2.1-pro-free';
 const FISH_VOICE_ID = process.env.FISH_VOICE_ID || '';
@@ -88,7 +95,7 @@ app.get('/audio/:id', (req, res) => {
   res.set('Content-Type', 'audio/mpeg'); res.set('Cache-Control', 'no-store'); res.send(a.buf);
 });
 setInterval(() => { const t = Date.now() - 10 * 60e3; for (const [k, v] of audios) if (v.t < t) audios.delete(k); }, 60e3);
-app.get('/saude', (_q, res) => res.json({ ok: true, ia: OPENAI_API_KEY ? 'openai' : 'frases prontas', fish: !!FISH_API_KEY }));
+app.get('/saude', (_q, res) => res.json({ ok: true, ia: GEMINI_API_KEY ? 'gemini' : OPENAI_API_KEY ? 'openai' : 'frases prontas', fish: !!FISH_API_KEY }));
 
 // ---------------- personalidade
 const PERSONA = `Você é o LUGA, um ovo velho e rabugento, personagem virtual de uma live brasileira do TikTok. Careca, de óculos, bigode grisalho, camisa social com gravata e cinto.
@@ -138,7 +145,21 @@ function daPilha(chave, lista) {
   return lista[pilhas[chave].pop()];
 }
 
+async function chamaGemini(pedido, max) {
+  for (const model of geminiOk ? [geminiOk] : GEMINI_MODELOS) {
+    try {
+      const body = { model, reasoning_effort: 'low', max_tokens: max * 3 + 1100, temperature: .95, messages: [{ role: 'system', content: PERSONA }, { role: 'user', content: pedido }] };
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', { method: 'POST', headers: { Authorization: `Bearer ${GEMINI_API_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(12000) });
+      if (r.status === 404 || r.status === 400) { console.log('Gemini modelo', model, r.status, (await r.text()).slice(0, 120)); continue; }
+      if (!r.ok) throw new Error('Gemini ' + r.status + ' ' + (await r.text()).slice(0, 200));
+      const j = await r.json(); const t = j.choices?.[0]?.message?.content?.trim();
+      if (t) { if (!geminiOk) { geminiOk = model; console.log('Gemini usando o modelo', model); } return t.replace(/<thought>[\s\S]*?<\/thought>/g, '').trim(); }
+    } catch (e) { console.log('Erro Gemini:', e.message); break; }
+  }
+  return '';
+}
 async function chamaIA(pedido, max = 120) {
+  if (GEMINI_API_KEY) { const t = await chamaGemini(pedido, max); if (t) return t; }
   if (!OPENAI_API_KEY) return '';
   for (const model of [...new Set([OPENAI_MODEL, 'gpt-4o-mini'])]) {
     try {
@@ -817,7 +838,7 @@ io.on('connection', (s) => {
     const atual = telaVoz && io.sockets.sockets.get(telaVoz);
     if (!teste || !atual || atual.data.teste) defineVoz(s.id); else s.emit('papel', { voz: false });
     if (voz) sessao.voz = String(voz).trim();
-    s.emit('status', { texto: `Voz: ${ELEVEN_API_KEY && ELEVEN_VOICE_ID ? 'ElevenLabs' : sessao.voz && FISH_API_KEY ? 'Fish Audio' : 'Microsoft (grátis)'} · Respostas: ${OPENAI_API_KEY ? 'IA' : 'frases prontas'}`, ok: true });
+    s.emit('status', { texto: `Voz: ${ELEVEN_API_KEY && ELEVEN_VOICE_ID ? 'ElevenLabs' : sessao.voz && FISH_API_KEY ? 'Fish Audio' : 'Microsoft (grátis)'} · Respostas: ${GEMINI_API_KEY ? 'IA (Gemini)' : OPENAI_API_KEY ? 'IA' : 'frases prontas'}`, ok: true });
     sessao.pendentes = 0; sessao.ultimaFala = Date.now();
     if (!teste && usuario) conectar(String(usuario).replace(/^@/, '').trim());
   });
