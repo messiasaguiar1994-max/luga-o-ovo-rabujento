@@ -60,6 +60,14 @@ app.get('/foto', async (req, res) => {
   } catch { res.status(502).end(); }
 });
 // diagnóstico da voz: abra /voz-teste no navegador para saber se a voz do Luga (Fish Audio) está funcionando
+// diagnóstico do cérebro do Luga: abra /ia-teste no navegador
+app.get('/ia-teste', async (req, res) => {
+  res.type('text/html; charset=utf-8');
+  const t0 = Date.now(); geminiOk = null;
+  const t = await chamaIA('Comentário de Maria: "seu Luga, me vende uma galinha?"\n(Responda DIRETAMENTE essa pergunta ou pedido.)');
+  const quem = GEMINI_API_KEY ? 'Gemini (grátis)' + (geminiOk ? ' · modelo ' + geminiOk : '') : OPENAI_API_KEY ? 'OpenAI' : 'nenhuma chave';
+  res.send(`<h2 style="font-family:Arial">Teste do cérebro do Luga</h2><p style="font:20px Arial">Cérebro: <b>${quem}</b></p>` + (t ? `<p style="font:20px Arial;color:#15803d">✅ Resposta (${Date.now() - t0} ms): ${t.replace(/</g, '&lt;')}</p>` : `<p style="font:20px Arial;color:#b91c1c">❌ A IA não respondeu. Último erro no Logs do Render (procure "Erro Gemini" ou "Erro OpenAI"). Sem IA, o Luga usa frases prontas.</p>`));
+});
 app.get('/voz-teste', async (req, res) => {
   res.type('text/html; charset=utf-8');
   const linha = (ok, t) => `<p style="font:20px Arial;color:${ok ? '#15803d' : '#b91c1c'}">${ok ? '✅' : '❌'} ${t}</p>`;
