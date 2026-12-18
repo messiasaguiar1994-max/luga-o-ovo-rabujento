@@ -163,7 +163,7 @@ async function listaModelosGoogle() {
     const j = await r.json();
     const ids = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent')).map(m => m.name.replace(/^models\//, ''));
     const tam = (id) => +((id.match(/(\d+)b/) || [0, 0])[1]);
-    const gemma = ids.filter(id => /^gemma/.test(id) && !/embed|nano|e2b|e4b|1b/.test(id)).sort((a, b) => tam(b) - tam(a) || b.localeCompare(a));
+    const gemma = ids.filter(id => /^gemma/.test(id) && !/embed|nano|e2b|e4b|(^|-)1b/.test(id)).sort((a, b) => tam(b) - tam(a) || b.localeCompare(a));
     const flash = ids.filter(id => /flash|helium/.test(id) && !/image|tts|audio|live|embed|lite/.test(id));
     const lite = ids.filter(id => /flash-lite/.test(id) && !/image|tts|audio|live/.test(id));
     modelosGoogle = [...new Set([process.env.GEMINI_MODEL, ...gemma.slice(0, 2), ...flash.slice(0, 2), ...lite.slice(0, 1)].filter(Boolean))];
