@@ -267,8 +267,26 @@ function eventoFazenda(ev) {
 }
 const placarOvos = document.getElementById('placar');
 let placarOvosTxt = '';
+// legenda dos agrados no canto esquerdo (tecla L mostra/esconde)
+const legenda = document.getElementById('legenda');
+let legendaFase = '', legendaVisivel = qs.get('legenda') !== '0';
+addEventListener('keydown', (e) => { if (OVOS && !e.repeat && e.key.toLowerCase() === 'l' && e.target.tagName !== 'INPUT') { legendaVisivel = !legendaVisivel; legendaFase = ''; } });
+function atualizaLegenda(lago) {
+  const chave = (lago ? 'l' : 'g') + legendaVisivel;
+  if (chave === legendaFase) return; legendaFase = chave;
+  legenda.style.display = legendaVisivel ? '' : 'none';
+  const coisa = lago ? '🐚' : '🥚', ladrao = lago ? '🦀' : '🦊';
+  legenda.innerHTML = [
+    ['<span class="ic">🌹</span>', `Rosa <span class="bom">+30 ${coisa}</span>`],
+    ['<span class="ic">🦫</span>', `Capivara <span class="bom">+3 mil ${coisa}</span>`],
+    ['<span class="ic">💎</span>', `Cada 💎 <span class="bom">= 30 ${coisa}</span>`],
+    ['<span class="ic"><span class="gg">GG</span></span>', `<span class="mau">${ladrao} −10</span>`],
+    ['<span class="ic">🍩</span>', `<span class="mau">${ladrao} −100</span>`],
+  ].map(([i, t]) => `<div class="lg">${i}${t}</div>`).join('');
+}
 function atualizaPlacarOvos() {
   const st = fazenda.st; const lago = st.fase === 'lago';
+  atualizaLegenda(lago);
   const n = Math.floor(st.contador), pct = Math.min(100, n / st.meta * 100);
   const txt = `${lago ? '🐚' : '🥚'} ${n} / ${st.meta}|${pct.toFixed(1)}|Dia ${st.dia} · ${lago ? 'Lagoa' : 'Granja'}${st.piloto ? ' · 🤖' : ''}`;
   if (txt === placarOvosTxt) return; placarOvosTxt = txt;
