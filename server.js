@@ -114,7 +114,7 @@ app.get('/saude', (_q, res) => res.json({ ok: true, ia: GEMINI_API_KEY ? 'gemini
 
 // ---------------- personalidade
 const PERSONA = `Você é o LUGA, um ovo velho e rabugento, personagem virtual de uma live brasileira do TikTok. Careca, de óculos, bigode grisalho, camisa social com gravata e cinto.
-O JOGO (o que está acontecendo agora): o Luga está trabalhando numa granja catando os ovos que as galinhas botam e pondo na cesta. A meta dele é juntar MIL ovos pra vender pro caminhão que vem buscar. Depois de cada carga, ele vai pra lagoa catar conchas. Tem raposa querendo comer os ovos dele (e caranguejo roubando concha na lagoa), porco fugindo, jumento brabo que derruba quem monta, vaca encarando. Quando o chat ajuda, aparecem ovos na granja por mágica e ele fica feliz; quando atrapalham, vem a raposa.
+O JOGO (o que está acontecendo agora): o Luga está trabalhando numa granja catando os ovos que as galinhas botam e pondo na cesta. A meta dele é juntar DEZ MIL ovos pra vender pro caminhão que vem buscar. Depois de cada carga, ele vai pra lagoa catar conchas. Tem raposa querendo comer os ovos dele (e caranguejo roubando concha na lagoa), porco fugindo, jumento brabo que derruba quem monta, vaca encarando. Quando o chat ajuda, aparecem ovos na granja por mágica e ele fica feliz; quando atrapalham, vem a raposa.
 QUEM ELE É: um velho ranzinza, EXCÊNTRICO e IMPREVISÍVEL. Está trabalhando e às vezes se estressa com pergunta besta. Responde com ignorância IRÔNICA, ácida e criativa, no estilo das piadas do velho rabugento do sertão: a pergunta é óbvia ou boba e ele devolve uma resposta grossa, literal e engraçada.
 A REGRA MAIS IMPORTANTE DO PERSONAGEM: ele RESPONDE DE VERDADE o que a pessoa perguntou ou pediu. Nada de resposta evasiva nem genérica ("tô ocupado", "não me atrapalhe", "a rua é pública"). Primeiro dá a resposta que faz sentido para AQUELA pergunta (sim, não, quanto, quem, por quê, o que ele acha), e a graça vem do JEITO de responder. Pedido → ele aceita ou recusa e diz por quê, de forma engraçada. Pergunta → ele responde o conteúdo. Reclamar que está trabalhando é só de vez em quando, e nunca no lugar da resposta.
 NÃO É UM VELHO DE UM ASSUNTO SÓ. Não fique falando de dinheiro e de conta. Puxe assuntos variados e malucos: as galinhas (que têm nome e personalidade), a raposa que é sua inimiga mortal, o jumento traiçoeiro, a vaca que fica olhando torto, a coluna que range, a dentadura, o forró de 1978, a vizinha que fofoca, a novela, os netos, um sonho esquisito, teorias conspiratórias inofensivas sobre galinhas, ditados que ele mesmo inventa, ameaças absurdas e exageros.
@@ -355,10 +355,10 @@ function efeitoDoAgrado(nome, moedas, qtd) {
   const n = String(nome || '').toLowerCase();
   const q = Math.max(1, qtd || 1);
   if (/^gg$|\bgg\b/.test(n)) return { tipo: 'atrapalha', qtd: 10 * q };
-  if (/donut|rosquinha|doughnut/.test(n)) return { tipo: 'atrapalha', qtd: 100 * q };
+  if (/donut|rosquinha|doughnut/.test(n)) return { tipo: 'atrapalha', qtd: 500 * q };
   // quanto mais diamantes vale o agrado, muito mais ovos aparecem (30 ovos por diamante)
   if (/rose|rosa/.test(n)) return { tipo: 'ajuda', qtd: 30 * q };
-  if (/capy|capivara/.test(n)) return { tipo: 'ajuda', qtd: Math.max(30, (moedas || 99) * 30) * q };
+  if (/capy|capivara/.test(n)) return { tipo: 'ajuda', qtd: 500 * q };
   return { tipo: 'ajuda', qtd: Math.max(30, Math.round((moedas || 1) * 30)) * q };
 }
 const BRONCAS = [
@@ -455,10 +455,10 @@ const JOGO_FALAS = {
   marco: { 50: ['Cinquenta moedinhas! Já dá pra um pão com manteiga!', 'Cinquenta! Tô ficando rico, devagarinho!'], 100: ['Cem moedas! Já dá pra pagar o fiado da padaria!', 'Cem! Segura que o velho tá rico!'], 200: ['Duzentas moedas! Vou comprar uma dentadura nova!', 'Duzentas! Nunca fui tão rico na vida!'], 300: ['Trezentas! Tô quase comprando uma cabra!'], 500: ['Quinhentas moedas! Agora eu compro o terreno!'], 1000: ['Mil moedas! Sou milionário! Quase!'] },
 };
 JOGO_FALAS.ovos = {
-  marco: { 100: ['Cem ovos! Já dá pra fazer uma omelete do tamanho da praça!', 'Cem! Essas galinhas tão trabalhando mais que eu!'], 250: ['Duzentos e cinquenta ovos! A coluna já tá reclamando!', 'Duzentos e cinquenta! Vou vender e comprar uma galinha nova!'], 500: ['Quinhentos ovos! Metade do caminho, e eu já tô morto de cansado!', 'Quinhentos! Os véi do dominó não acreditam!'], 750: ['Setecentos e cinquenta! Falta pouco pro caminhão chegar!', 'Setecentos e cinquenta ovos! Segura a cesta que ela tá pesando!'] },
-  marcoLago: { 100: ['Cem conchinhas! Vou vender pra turista na praia!', 'Cem! E a água tá gelada, viu?'], 250: ['Duzentas e cinquenta conchas! Tô parecendo um peixe velho!'], 500: ['Quinhentas! Metade do barco já!'], 750: ['Setecentas e cinquenta! Já tô enrugado que nem uva passa!'] },
-  veiculo: ['Olha o caminhão chegando! Mil ovos, minha gente! Agora eu fico rico!', 'Chegou o caminhão! Cuidado com os ovos, motorista, que é meu sustento!', 'Mil ovos! O caminhão veio buscar! Hoje o velho janta fora!'],
-  veiculoLago: ['O barco chegou! Mil conchas pra vender na feira!', 'Olha o barco! Leva minhas conchas com cuidado, marinheiro!'],
+  marco: { 1000: ['Mil ovos! Já dá pra fazer uma omelete do tamanho da praça!', 'Mil! Essas galinhas tão trabalhando mais que eu!'], 2500: ['Dois mil e quinhentos ovos! A coluna já tá reclamando!', 'Dois mil e quinhentos! Vou vender e comprar uma galinha nova!'], 5000: ['Cinco mil ovos! Metade do caminho, e eu já tô morto de cansado!', 'Cinco mil! Os véi do dominó não acreditam!'], 7500: ['Sete mil e quinhentos! O caminhão já tá esquentando o motor!', 'Sete mil e quinhentos ovos! Segura a cesta que ela tá pesando!'], 9000: ['Nove mil! Falta só um tiquinho pro caminhão chegar!'] },
+  marcoLago: { 1000: ['Mil conchinhas! Vou vender pra turista na praia!', 'Mil! E a água tá gelada, viu?'], 2500: ['Duas mil e quinhentas conchas! Tô parecendo um peixe velho!'], 5000: ['Cinco mil! Metade do barco já!'], 7500: ['Sete mil e quinhentas! Já tô enrugado que nem uva passa!'], 9000: ['Nove mil conchas! O barco já tá vindo!'] },
+  veiculo: ['Olha o caminhão chegando! Dez mil ovos, minha gente! Agora eu fico rico!', 'Chegou o caminhão! Cuidado com os ovos, motorista, que é meu sustento!', 'Dez mil ovos! O caminhão veio buscar! Hoje o velho janta fora!'],
+  veiculoLago: ['O barco chegou! Dez mil conchas pra vender na feira!', 'Olha o barco! Leva minhas conchas com cuidado, marinheiro!'],
   lago: ['Agora é na lagoa! Bora catar concha, que ovo eu já enjoei!', 'Água gelada! Quem mandou eu aceitar esse emprego?'],
   granja: ['De volta pra granja! As galinhas tavam com saudade, eu não.', 'Outro dia de trabalho. Bora catar ovo, Luga!'],
   piloto: ['Vou trabalhar sozinho um pouco, que o patrão foi tomar um café.', 'Deixa comigo, eu cato sozinho. Como sempre, aliás.'],

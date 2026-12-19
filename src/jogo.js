@@ -277,21 +277,21 @@ function atualizaLegenda(lago) {
   legenda.style.display = legendaVisivel ? '' : 'none';
   const coisa = lago ? '🐚' : '🥚', ladrao = lago ? '🦀' : '🦊';
   legenda.innerHTML = [
-    ['<span class="ic">🌹</span>', `Rosa <span class="bom">+30 ${coisa}</span>`],
-    ['<span class="ic">🦫</span>', `Capivara <span class="bom">+3 mil ${coisa}</span>`],
-    ['<span class="ic">💎</span>', `Cada 💎 <span class="bom">= 30 ${coisa}</span>`],
-    ['<span class="ic"><span class="gg">GG</span></span>', `<span class="mau">${ladrao} −10</span>`],
-    ['<span class="ic">🍩</span>', `<span class="mau">${ladrao} −100</span>`],
+    ['<img class="ic" src="img/rosa.webp" alt="">', `<span class="bom">+30 ${coisa}</span>`],
+    ['<img class="ic" src="img/capivara.webp" alt="">', `<span class="bom">+500 ${coisa}</span>`],
+    ['<img class="ic" src="img/gg.webp" alt="">', `<span class="mau">${ladrao} −10</span>`],
+    ['<img class="ic" src="img/rosquinha.webp" alt="">', `<span class="mau">${ladrao} −500</span>`],
   ].map(([i, t]) => `<div class="lg">${i}${t}</div>`).join('');
 }
 function atualizaPlacarOvos() {
   const st = fazenda.st; const lago = st.fase === 'lago';
   atualizaLegenda(lago);
   const n = Math.floor(st.contador), pct = Math.min(100, n / st.meta * 100);
-  const txt = `${lago ? '🐚' : '🥚'} ${n} / ${st.meta}|${pct.toFixed(1)}|Dia ${st.dia} · ${lago ? 'Lagoa' : 'Granja'}${st.piloto ? ' · 🤖' : ''}`;
+  const txt = `${lago ? '🐚' : '🥚'} ${n.toLocaleString('pt-BR')} / ${st.meta.toLocaleString('pt-BR')}|${pct.toFixed(1)}|Dia ${st.dia} · ${lago ? 'Lagoa' : 'Granja'}${st.piloto ? ' · 🤖' : ''}|${lago ? 'O barco vem com 10 mil conchas' : 'O caminhão vem com 10 mil ovos'}`;
   if (txt === placarOvosTxt) return; placarOvosTxt = txt;
-  const [a, b, c] = txt.split('|');
-  placarOvos.innerHTML = '<div class="pl-n"></div><div class="pl-barra"><i></i></div><div class="pl-fase"></div>';
+  const [a, b, c, d] = txt.split('|');
+  placarOvos.innerHTML = '<div class="pl-n"></div><div class="pl-barra"><i></i></div><div class="pl-fase"></div><div class="pl-obs"></div>';
+  placarOvos.querySelector('.pl-obs').textContent = d;
   placarOvos.querySelector('.pl-n').textContent = a; placarOvos.querySelector('i').style.width = b + '%'; placarOvos.querySelector('.pl-fase').textContent = c;
   placarOvos.style.display = '';
 }
@@ -776,7 +776,7 @@ function iniciar(teste) {
 }
 // ---------------- painel de teste do jogo dos ovos (tecla T mostra/esconde; teclas 1 a 7 funcionam sempre)
 function simulaAgrado(qual) {
-  const ef = { rosa: { tipo: 'ajuda', qtd: 30 }, capivara: { tipo: 'ajuda', qtd: 2970 }, gg: { tipo: 'atrapalha', qtd: 10 }, rosquinha: { tipo: 'atrapalha', qtd: 100 } }[qual];
+  const ef = { rosa: { tipo: 'ajuda', qtd: 30 }, capivara: { tipo: 'ajuda', qtd: 500 }, gg: { tipo: 'atrapalha', qtd: 10 }, rosquinha: { tipo: 'atrapalha', qtd: 500 } }[qual];
   fazenda.aplicaAgrado(ef); etiquetaAgrado({ nome: 'teste' }, ef);
   if (ef.tipo === 'atrapalha') { gesto = 'gesto_bravo'; gestoAte = performance.now() / 1000 + 2.5; } else { luga.modo = 'feliz'; confete(); setTimeout(() => { if (luga.modo === 'feliz') luga.modo = 'andar'; }, 3500); }
   // a fala de agradecimento só acontece no MODO TESTE (na live de verdade ele não agradece um agrado de mentira)
@@ -784,9 +784,9 @@ function simulaAgrado(qual) {
 }
 const ACOES_TESTE = [
   ['1', '🌹 Rosa +30', () => simulaAgrado('rosa')],
-  ['2', '🦫 Capivara +2970', () => simulaAgrado('capivara')],
+  ['2', '🦫 Capivara +500', () => simulaAgrado('capivara')],
   ['3', 'GG −10', () => simulaAgrado('gg')],
-  ['4', '🍩 Rosquinha −100', () => simulaAgrado('rosquinha')],
+  ['4', '🍩 Rosquinha −500', () => simulaAgrado('rosquinha')],
   ['5', '⏭ Próxima fase', () => fazenda.completa()],
   ['6', '💬 Comentário', () => sock && sock.emit('testeComentario')],
   ['7', '🤖 Piloto', () => (fazenda.st.piloto ? fazenda.desligaPiloto('jogador') : fazenda.ligaPiloto())],

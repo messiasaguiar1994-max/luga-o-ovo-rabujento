@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // tempos (segundos) do agachar para pegar o ovo
 export const PEGA = { desce: .45, mao: .42, solta: .72, fim: 1.05 };
-export const META = 1000;
+export const META = 10000; // ovos (ou conchas) para o caminhão/barco vir e passar de fase
 const LIM = 17;          // metade do tamanho da área de jogo (dentro da cerca)
 const ALT_LUGA = 1.45;   // altura do Luga em metros
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -876,7 +876,7 @@ export function criarFazenda({ scene, loader, relata, aoEvento }) {
     if (st.evento === 'veiculo') return;
     st.contador += n; st.total += n;
     if (!doCeu) aoEvento({ tipo: 'ovo' });
-    for (const m of [100, 250, 500, 750]) if (st.contador >= m && !st.marcos.has(m)) { st.marcos.add(m); aoEvento({ tipo: 'marco', valor: m, fase: st.fase }); }
+    for (const m of [1000, 2500, 5000, 7500, 9000]) if (st.contador >= m && !st.marcos.has(m)) { st.marcos.add(m); aoEvento({ tipo: 'marco', valor: m, fase: st.fase }); }
     if (st.contador >= st.meta && !st.evento) { st.contador = st.meta; chamaVeiculo(); }
   }
 
