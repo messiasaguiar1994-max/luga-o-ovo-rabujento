@@ -815,6 +815,7 @@ function reconectar(motivo, espera = 15000) {
   reconTimer = setTimeout(() => { reconTimer = null; conexGen++; conectandoUser = ''; try { live?.disconnect(); } catch { } live = null; liveUser = ''; ultimoEvento = Date.now(); conectar(u); }, espera);
 }
 setInterval(() => { if (live && liveUser && !conectandoUser && !reconTimer && io.engine.clientsCount && Date.now() - ultimoEvento > 180e3) reconectar('3 min sem sinal da live', 1000); }, 30000);
+let semInfoSala = false;
 async function conectar(usuario) {
   if (!usuario) return;
   if (live && liveUser === usuario && Date.now() - ultimoEvento < 90e3) return;
@@ -823,7 +824,8 @@ async function conectar(usuario) {
   const gen = ++conexGen;
   try { live?.disconnect(); } catch { }
   liveUser = usuario; conectandoUser = usuario;
-  const opts = { processInitialData: false };
+  // confere se a sala está mesmo AO VIVO (evita ficar preso numa live antiga que já terminou)
+  const opts = { processInitialData: false, fetchRoomInfoOnConnect: !semInfoSala };
   if (EULER_API_KEY) opts.signApiKey = EULER_API_KEY;
   live = new TikTokLiveConnection(usuario, opts);
   const esta = live;
@@ -879,6 +881,8 @@ async function conectar(usuario) {
     try { esta.disconnect(); } catch { }
     if (gen !== conexGen) return;
     console.log('Erro ao conectar:', e.message);
+    if (/online|offline/i.test(e.message)) console.log('A live de @' + usuario + ' ainda não está no ar (ou é uma live antiga). Tentando de novo...');
+    else if (!semInfoSala && /room ?info|roominfo|fetchRoomInfo/i.test(e.message)) { semInfoSala = true; console.log('Sem informação da sala: conectando sem conferir'); }
     sessao.ultimoErro = new Date().toISOString().slice(11, 19) + ' ' + e.message;
     io.emit('status', { texto: `Não consegui conectar em @${usuario} (a live está aberta?). Tentando de novo em 30 s…` });
     live = null; const u = usuario; liveUser = '';
